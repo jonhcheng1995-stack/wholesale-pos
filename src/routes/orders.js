@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { db } = require('../db');
-const { getShopConfig } = require('./auth');
+const { formatUserConfig } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -30,7 +30,6 @@ function getTzDateParts(date = new Date()) {
   for (const p of parts) {
     if (p.type !== 'literal') map[p.type] = p.value;
   }
-  // Handle rare midnight hour '24' in some ICU builds
   const hour = map.hour === '24' ? '00' : map.hour;
   return {
     year: map.year,
@@ -56,12 +55,12 @@ function generateUniqueOrderNo() {
       return candidate;
     }
   }
-  // Fallback with timestamp suffix
   return `XS${compactMinute}${String(Date.now()).slice(-4)}`;
 }
 
-// List orders + today/month revenue summary
+// List orders + today/month revenue summary strictly for current user
 router.get('/', (req, res) => {
+  const userId = req.user.id;
   const q = String(req.query.q || '').trim();
   const limitRaw = Number(req.query.limit || 100);
   const limit = Number.isInteger(limitRaw) && limitRaw > 0 && limitRaw <= 500 ? limitRaw : 100;
@@ -74,21 +73,22 @@ router.get('/', (req, res) => {
         `SELECT o.*,
           (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
          FROM orders o
-         WHERE o.customer_name LIKE ? OR o.order_no LIKE ?
+         WHERE o.user_id = ? AND (o.customer_name LIKE ? OR o.order_no LIKE ?)
          ORDER BY o.business_date DESC, o.id DESC
          LIMIT ?`
       )
-      .all(like, like, limit);
+      .all(userId, like, like, limit);
   } else {
     orders = db
       .prepare(
         `SELECT o.*,
           (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count
          FROM orders o
+         WHERE o.user_id = ?
          ORDER BY o.business_date DESC, o.id DESC
          LIMIT ?`
       )
-      .all(limit);
+      .all(userId, limit);
   }
 
   const { dateStr, monthStr } = getTzDateParts();
@@ -97,17 +97,17 @@ router.get('/', (req, res) => {
     .prepare(
       `SELECT COUNT(*) AS count, COALESCE(SUM(actual_amount), 0) AS amount
        FROM orders
-       WHERE business_date = ?`
+       WHERE user_id = ? AND business_date = ?`
     )
-    .get(dateStr);
+    .get(userId, dateStr);
 
   const monthRow = db
     .prepare(
       `SELECT COUNT(*) AS count, COALESCE(SUM(actual_amount), 0) AS amount
        FROM orders
-       WHERE substr(business_date, 1, 7) = ?`
+       WHERE user_id = ? AND substr(business_date, 1, 7) = ?`
     )
-    .get(monthStr);
+    .get(userId, monthStr);
 
   res.json({
     items: orders,
@@ -122,14 +122,15 @@ router.get('/', (req, res) => {
   });
 });
 
-// Get single order with line items (by id or order_no)
+// Get single order owned by current user (by id or order_no)
 router.get('/:idOrNo', (req, res) => {
+  const userId = req.user.id;
   const param = String(req.params.idOrNo || '').trim();
   const isNumeric = /^\d+$/.test(param);
 
   const order = isNumeric
-    ? db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(param))
-    : db.prepare('SELECT * FROM orders WHERE order_no = ?').get(param);
+    ? db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(Number(param), userId)
+    : db.prepare('SELECT * FROM orders WHERE order_no = ? AND user_id = ?').get(param, userId);
 
   if (!order) {
     return res.status(404).json({ error: '销售单不存在' });
@@ -146,14 +147,15 @@ router.get('/:idOrNo', (req, res) => {
 
   res.json({
     order: { ...order, items },
-    config: getShopConfig(),
+    config: formatUserConfig(req.user),
   });
 });
 
-// Create new sales order
+// Create new sales order owned by current user
 router.post('/', (req, res) => {
+  const userId = req.user.id;
   const body = req.body || {};
-  const defaults = getShopConfig();
+  const defaults = formatUserConfig(req.user);
 
   const customerName = String(body.customer_name || '').trim();
   const customerId =
@@ -231,10 +233,12 @@ router.post('/', (req, res) => {
   const remark = String(body.remark || '').trim();
   const orderNo = generateUniqueOrderNo();
 
-  // Verify customer_id exists if provided
+  // Verify customer_id belongs to current user
   let validCustomerId = null;
   if (Number.isInteger(customerId) && customerId > 0) {
-    const found = db.prepare('SELECT id FROM customers WHERE id = ?').get(customerId);
+    const found = db
+      .prepare('SELECT id FROM customers WHERE id = ? AND user_id = ?')
+      .get(customerId, userId);
     if (found) validCustomerId = found.id;
   }
 
@@ -242,12 +246,13 @@ router.post('/', (req, res) => {
     const orderInfo = db
       .prepare(
         `INSERT INTO orders (
-          order_no, customer_id, customer_name, warehouse, delivery_method,
+          user_id, order_no, customer_id, customer_name, warehouse, delivery_method,
           salesperson, maker, business_date, total_qty, pre_discount_amount,
           rounding_amount, actual_amount, payment_account, remark, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
+        userId,
         orderNo,
         validCustomerId,
         customerName,
@@ -275,7 +280,9 @@ router.post('/', (req, res) => {
     for (const item of normalizedItems) {
       let validProdId = null;
       if (item.product_id) {
-        const p = db.prepare('SELECT id FROM products WHERE id = ?').get(item.product_id);
+        const p = db
+          .prepare('SELECT id FROM products WHERE id = ? AND user_id = ?')
+          .get(item.product_id, userId);
         if (p) validProdId = p.id;
       }
       insertItem.run(
@@ -289,7 +296,9 @@ router.post('/', (req, res) => {
       );
     }
 
-    const savedOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+    const savedOrder = db
+      .prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?')
+      .get(orderId, userId);
     const savedItems = db
       .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC')
       .all(orderId);
@@ -303,13 +312,16 @@ router.post('/', (req, res) => {
   });
 });
 
-// Delete order
+// Delete order owned by current user
 router.delete('/:id', (req, res) => {
+  const userId = req.user.id;
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({ error: '无效的单据 ID' });
   }
-  const info = db.prepare('DELETE FROM orders WHERE id = ?').run(id);
+  const info = db
+    .prepare('DELETE FROM orders WHERE id = ? AND user_id = ?')
+    .run(id, userId);
   if (info.changes === 0) {
     return res.status(404).json({ error: '销售单不存在' });
   }

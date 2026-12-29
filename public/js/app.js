@@ -2,6 +2,7 @@
   const api = window.POSApi;
 
   const state = {
+    user: null,
     config: {
       companyName: '鲜肉批发部',
       defaultWarehouse: '默认仓库',
@@ -13,6 +14,7 @@
     products: [],
     customers: [],
     orders: [],
+    users: [],
     orderSummary: {
       todayCount: 0,
       todayAmount: 0,
@@ -23,7 +25,7 @@
       customerId: null,
       customerName: '散客',
       deliveryMethod: '自提',
-      cart: [], // { uid, product_id, product_code, product_name, default_price, qtyStr, priceStr }
+      cart: [],
     },
     currentReceipt: null,
     lastGeneratedImgDataUrl: '',
@@ -103,7 +105,6 @@
   }
 
   function sanitizeDecimalInput(val) {
-    // Allow digits and at most one decimal point
     const cleaned = String(val || '').replace(/[^\d.]/g, '');
     const firstDot = cleaned.indexOf('.');
     if (firstDot === -1) return cleaned;
@@ -111,9 +112,31 @@
   }
 
   // ===== Auth & Init =====
+  function clearSessionState() {
+    state.user = null;
+    state.products = [];
+    state.customers = [];
+    state.orders = [];
+    state.users = [];
+    state.currentReceipt = null;
+    state.billing = {
+      customerId: null,
+      customerName: '散客',
+      deliveryMethod: '自提',
+      cart: [],
+    };
+    $('billing-rounding').value = '';
+    $('billing-remark').value = '';
+    $('products-search').value = '';
+    $('customers-search').value = '';
+    $('history-search').value = '';
+  }
+
   function showLogin(errorMsg = '') {
+    clearSessionState();
     $('app-shell').classList.add('hidden');
     $('login-overlay').classList.remove('hidden');
+    $('login-username').value = api.getLastUsername();
     const errEl = $('login-error');
     if (errorMsg) {
       errEl.textContent = errorMsg;
@@ -146,22 +169,42 @@
       accountSelect.prepend(opt);
     }
     accountSelect.value = defaultAcc;
+
+    // Populate settings page profile inputs & banner
+    $('settings-company-display').textContent = cfg.companyName || '批发部';
+    if (state.user) {
+      $('settings-username-display').textContent = `登录账号：${state.user.username}`;
+      $('settings-role-pill').textContent =
+        state.user.role === 'admin' ? '超级管理员' : '独立商户';
+      $('admin-users-section').classList.toggle('hidden', state.user.role !== 'admin');
+    }
+    $('profile-company').value = cfg.companyName || '';
+    $('profile-warehouse').value = cfg.defaultWarehouse || '默认仓库';
+    $('profile-account').value = cfg.defaultPaymentAccount || '默认账户';
+    $('profile-salesperson').value = cfg.defaultSalesperson || '老板';
+    $('profile-maker').value = cfg.defaultMaker || '老板';
   }
 
   async function bootstrapApp() {
     try {
       const me = await api.me();
+      if (me && me.user) {
+        state.user = me.user;
+      }
       if (me && me.config) {
-        state.config = Object.assign(state.config, me.config);
+        state.config = Object.assign({}, state.config, me.config);
       }
       applyConfigDefaults();
       showApp();
       await Promise.all([loadProducts(), loadCustomers()]);
-      // Select default customer ("散客" or first customer)
-      if (!state.billing.customerId && state.customers.length > 0) {
+      if (state.customers.length > 0) {
         const defaultCust =
           state.customers.find((c) => c.name === '散客') || state.customers[0];
         selectBillingCustomer(defaultCust);
+      } else {
+        state.billing.customerId = null;
+        state.billing.customerName = '散客';
+        $('billing-customer-display').textContent = '散客';
       }
       renderCart();
       switchView('billing');
@@ -176,12 +219,13 @@
     products: '商品管理',
     customers: '客户管理',
     history: '历史单据',
+    settings: '我的与设置',
     receipt: '热敏小票预览',
   };
 
   function switchView(viewName) {
     state.activeTab = viewName;
-    const views = ['billing', 'products', 'customers', 'history', 'receipt'];
+    const views = ['billing', 'products', 'customers', 'history', 'settings', 'receipt'];
     for (const v of views) {
       $(`view-${v}`).classList.toggle('hidden', v !== viewName);
     }
@@ -201,6 +245,11 @@
       loadCustomers($('customers-search').value.trim());
     } else if (viewName === 'history') {
       loadOrders($('history-search').value.trim());
+    } else if (viewName === 'settings') {
+      applyConfigDefaults();
+      if (state.user && state.user.role === 'admin') {
+        loadAdminUsers();
+      }
     }
   }
 
@@ -243,6 +292,74 @@
     }
   }
 
+  async function loadAdminUsers() {
+    try {
+      const data = await api.getUsers();
+      state.users = data.items || [];
+      renderAdminUsersList();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  // ===== Admin Multi-Account Rendering =====
+  function renderAdminUsersList() {
+    const wrap = $('admin-users-list');
+    if (!state.users || state.users.length === 0) {
+      wrap.innerHTML = `<div class="cart-empty"><p>暂无账号数据</p></div>`;
+      return;
+    }
+
+    wrap.innerHTML = state.users
+      .map((u) => {
+        const isAdmin = u.role === 'admin';
+        const isSelf = state.user && u.id === state.user.id;
+        const stats = u.stats || { products: 0, customers: 0, orders: 0 };
+        return `
+          <div class="user-card">
+            <div class="user-card-head">
+              <div class="user-card-name">
+                <span>${escapeHtml(u.username)}</span>
+                <span class="badge ${isAdmin ? 'badge-blue' : 'badge-amber'}">${isAdmin ? '管理员' : '独立商户'}</span>
+                <span class="badge ${u.active ? 'badge-green' : 'badge-danger'}">${u.active ? '正常' : '已停用'}</span>
+              </div>
+            </div>
+            <div class="user-card-meta">店铺抬头：<strong>${escapeHtml(u.companyName)}</strong></div>
+            <div class="user-card-meta num">
+              独立数据：${stats.products} 商品 · ${stats.customers} 客户 · ${stats.orders} 单据
+            </div>
+            <div class="user-card-actions">
+              <button type="button" class="btn btn-outline btn-sm" data-edit-user="${u.id}">
+                编辑 / 改密
+              </button>
+              ${
+                !isSelf
+                  ? `<button type="button" class="btn ${u.active ? 'btn-danger-soft' : 'btn-outline-primary'} btn-sm" data-toggle-user="${u.id}">
+                      ${u.active ? '停用' : '恢复启用'}
+                    </button>`
+                  : ''
+              }
+              ${
+                !isAdmin && !isSelf
+                  ? `<button type="button" class="btn btn-danger-soft btn-sm" data-del-user="${u.id}">
+                      删除
+                    </button>`
+                  : ''
+              }
+            </div>
+          </div>`;
+      })
+      .join('');
+  }
+
+  function openEditUserModal(user) {
+    $('edit-user-id').value = user.id;
+    $('edit-user-username').value = user.username;
+    $('edit-user-company').value = user.companyName || '';
+    $('edit-user-password').value = '';
+    openModal('modal-user-edit');
+  }
+
   // ===== Billing Logic =====
   function selectBillingCustomer(customer) {
     if (!customer) return;
@@ -273,8 +390,6 @@
 
   function addProductToCart(product) {
     if (!product) return;
-    // Always append or focus? In wholesale meat/produce weighing, users may weigh multiple batches or increment qty.
-    // If product already exists in cart, increment qty by 1 and highlight; otherwise push new row with qty=1.
     const existing = state.billing.cart.find((c) => c.product_id === product.id);
     if (existing) {
       const currentQty = Number(existing.qtyStr) || 0;
@@ -531,7 +646,7 @@
 
     const wrap = $('picker-product-list');
     if (list.length === 0) {
-      wrap.innerHTML = `<div class="cart-empty"><p>没有找到匹配商品</p></div>`;
+      wrap.innerHTML = `<div class="cart-empty"><p>没有找到匹配商品，请先在「商品」页新增</p></div>`;
       return;
     }
 
@@ -691,7 +806,7 @@
 
   function openReceiptView(order, config = state.config) {
     state.currentReceipt = order;
-    const companyName = (config && config.companyName) || state.config.companyName || '鲜肉批发部';
+    const companyName = (config && config.companyName) || state.config.companyName || '批发部';
     const printTime = getNowLocalDateTime();
     const items = order.items || [];
 
@@ -880,6 +995,13 @@
     }
   }
 
+  function doLogout() {
+    if (confirm('确定退出当前登录账号吗？')) {
+      api.setToken('');
+      showLogin();
+    }
+  }
+
   // ===== Event Wiring =====
   function bindEvents() {
     api.setOnUnauthorized((msg) => {
@@ -889,13 +1011,15 @@
     // Login form
     $('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const username = $('login-username').value.trim();
       const pw = $('login-password').value;
       const btn = $('login-submit-btn');
       $('login-error').classList.add('hidden');
       btn.disabled = true;
       btn.textContent = '验证中...';
       try {
-        const res = await api.login(pw);
+        const res = await api.login(username, pw);
+        api.setLastUsername(res.user?.username || username);
         api.setToken(res.token);
         $('login-password').value = '';
         await bootstrapApp();
@@ -909,12 +1033,8 @@
     });
 
     // Logout & Reset
-    $('btn-logout').addEventListener('click', () => {
-      if (confirm('确定退出当前登录状态吗？')) {
-        api.setToken('');
-        showLogin();
-      }
-    });
+    $('btn-logout').addEventListener('click', doLogout);
+    $('btn-settings-logout').addEventListener('click', doLogout);
 
     $('btn-reset-order').addEventListener('click', () => {
       if (state.billing.cart.length === 0) return;
@@ -1102,8 +1222,10 @@
         if (!confirm(`确定删除商品「${prod ? prod.name : id}」吗？`)) return;
         try {
           await api.deleteProduct(id);
-          await loadProducts($('products-search').value.trim());
-          if ($('products-search').value.trim()) await loadProducts('');
+          await loadProducts('');
+          if ($('products-search').value.trim()) {
+            await loadProducts($('products-search').value.trim());
+          }
           showToast('商品已删除');
         } catch (err) {
           showToast(err.message);
@@ -1212,6 +1334,147 @@
       }
     });
 
+    // Settings: Self-service shop profile update
+    $('profile-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api.updateProfile({
+          companyName: $('profile-company').value.trim(),
+          defaultWarehouse: $('profile-warehouse').value.trim(),
+          defaultPaymentAccount: $('profile-account').value.trim(),
+          defaultSalesperson: $('profile-salesperson').value.trim(),
+          defaultMaker: $('profile-maker').value.trim(),
+        });
+        if (res.user) state.user = res.user;
+        if (res.config) state.config = Object.assign({}, state.config, res.config);
+        applyConfigDefaults();
+        showToast('店铺与小票设置已保存');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Settings: Self-service password change
+    $('password-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const currentPassword = $('pw-current').value;
+      const newPassword = $('pw-new').value;
+      const confirmPw = $('pw-confirm').value;
+      if (newPassword !== confirmPw) {
+        showToast('两次输入的新密码不一致');
+        return;
+      }
+      try {
+        const res = await api.changePassword({ currentPassword, newPassword });
+        if (res.token) api.setToken(res.token);
+        $('password-form').reset();
+        showToast('登录密码已修改成功');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    // Admin: Multi-account management
+    $('btn-open-create-user').addEventListener('click', () => {
+      $('user-create-form').reset();
+      $('new-user-warehouse').value = '默认仓库';
+      $('new-user-salesperson').value = '老板';
+      $('new-user-seed').checked = true;
+      openModal('modal-user-create');
+    });
+
+    $('user-create-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sp = $('new-user-salesperson').value.trim() || '老板';
+      try {
+        const res = await api.createUser({
+          username: $('new-user-username').value.trim(),
+          password: $('new-user-password').value,
+          companyName: $('new-user-company').value.trim(),
+          defaultWarehouse: $('new-user-warehouse').value.trim() || '默认仓库',
+          defaultSalesperson: sp,
+          defaultMaker: sp,
+          seedDemo: $('new-user-seed').checked,
+        });
+        closeModal('modal-user-create');
+        await loadAdminUsers();
+        showToast(`已开通独立账号：${res.item.username}`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $('admin-users-list').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('[data-edit-user]');
+      if (editBtn) {
+        const id = Number(editBtn.getAttribute('data-edit-user'));
+        const target = state.users.find((u) => u.id === id);
+        if (target) openEditUserModal(target);
+        return;
+      }
+
+      const toggleBtn = e.target.closest('[data-toggle-user]');
+      if (toggleBtn) {
+        const id = Number(toggleBtn.getAttribute('data-toggle-user'));
+        const target = state.users.find((u) => u.id === id);
+        if (!target) return;
+        const nextActive = !target.active;
+        const actionLabel = nextActive ? '恢复启用' : '停用';
+        if (!confirm(`确定要${actionLabel}账号「${target.username}」吗？`)) return;
+        try {
+          await api.updateUser(id, { active: nextActive });
+          await loadAdminUsers();
+          showToast(`已${actionLabel}账号「${target.username}」`);
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest('[data-del-user]');
+      if (delBtn) {
+        const id = Number(delBtn.getAttribute('data-del-user'));
+        const target = state.users.find((u) => u.id === id);
+        if (!target) return;
+        if (
+          !confirm(
+            `确定永久删除账号「${target.username}（${target.companyName}）」及其名下全部商品、客户和历史单据吗？此操作不可撤销！`
+          )
+        ) {
+          return;
+        }
+        try {
+          await api.deleteUser(id);
+          await loadAdminUsers();
+          showToast(`已删除账号「${target.username}」`);
+        } catch (err) {
+          showToast(err.message);
+        }
+      }
+    });
+
+    $('user-edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = Number($('edit-user-id').value);
+      const payload = {
+        companyName: $('edit-user-company').value.trim(),
+      };
+      const newPw = $('edit-user-password').value;
+      if (newPw) payload.password = newPw;
+      try {
+        await api.updateUser(id, payload);
+        closeModal('modal-user-edit');
+        await loadAdminUsers();
+        if (state.user && id === state.user.id) {
+          state.config.companyName = payload.companyName;
+          applyConfigDefaults();
+        }
+        showToast(newPw ? '账号信息已保存，密码已重置' : '账号信息已保存');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
     // Receipt actions
     $('btn-generate-receipt-img').addEventListener('click', generateReceiptImage);
     $('btn-download-receipt-img').addEventListener('click', downloadReceiptImage);
@@ -1243,7 +1506,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js').catch(() => {
-        // ignore SW registration failure on insecure non-localhost origins
+        // ignore SW registration failure on insecure origins
       });
     });
   }

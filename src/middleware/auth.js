@@ -1,16 +1,14 @@
 const crypto = require('crypto');
-
-function getAdminPassword() {
-  return String(process.env.ADMIN_PASSWORD || 'admin123');
-}
+const { db } = require('../db');
 
 function getTokenSecret() {
   if (process.env.TOKEN_SECRET && process.env.TOKEN_SECRET.trim().length >= 8) {
     return process.env.TOKEN_SECRET.trim();
   }
+  const fallback = String(process.env.ADMIN_PASSWORD || 'admin123');
   return crypto
     .createHash('sha256')
-    .update(`wholesale-pos-secret:${getAdminPassword()}`)
+    .update(`wholesale-pos-secret:${fallback}`)
     .digest('hex');
 }
 
@@ -29,10 +27,6 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function verifyPassword(inputPassword) {
-  return safeEqual(String(inputPassword || ''), getAdminPassword());
-}
-
 function signToken(payloadObj) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'POS' })).toString('base64url');
   const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
@@ -41,17 +35,18 @@ function signToken(payloadObj) {
   return `${data}.${sig}`;
 }
 
-function issueToken() {
+function issueToken(user) {
   const now = Date.now();
   const exp = now + getTokenTtlMs();
-  // Include a short password fingerprint so changing ADMIN_PASSWORD invalidates old tokens
-  const pwHash = crypto
-    .createHash('sha256')
-    .update(getAdminPassword())
-    .digest('hex')
-    .slice(0, 12);
   return {
-    token: signToken({ sub: 'admin', iat: now, exp, p: pwHash }),
+    token: signToken({
+      uid: user.id,
+      username: user.username,
+      role: user.role,
+      tv: user.token_version,
+      iat: now,
+      exp,
+    }),
     expiresAt: exp,
   };
 }
@@ -70,15 +65,12 @@ function verifyToken(token) {
 
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!decoded || typeof decoded.exp !== 'number' || Date.now() > decoded.exp) {
-      return null;
-    }
-    const pwHash = crypto
-      .createHash('sha256')
-      .update(getAdminPassword())
-      .digest('hex')
-      .slice(0, 12);
-    if (decoded.p !== pwHash) {
+    if (
+      !decoded ||
+      typeof decoded.exp !== 'number' ||
+      Date.now() > decoded.exp ||
+      !Number.isInteger(decoded.uid)
+    ) {
       return null;
     }
     return decoded;
@@ -86,6 +78,38 @@ function verifyToken(token) {
     return null;
   }
 }
+
+function formatUserPublic(user) {
+  return {
+    id: user.id,
+    username: user.username,
+    role: user.role,
+    active: Boolean(user.active),
+    companyName: user.company_name,
+    defaultWarehouse: user.default_warehouse,
+    defaultSalesperson: user.default_salesperson,
+    defaultMaker: user.default_maker,
+    defaultPaymentAccount: user.default_payment_account,
+    createdAt: user.created_at,
+  };
+}
+
+function formatUserConfig(user) {
+  return {
+    companyName: user.company_name || '批发部',
+    defaultWarehouse: user.default_warehouse || '默认仓库',
+    defaultSalesperson: user.default_salesperson || '老板',
+    defaultMaker: user.default_maker || '老板',
+    defaultPaymentAccount: user.default_payment_account || '默认账户',
+  };
+}
+
+const getUserByIdStmt = db.prepare(
+  `SELECT id, username, role, active, token_version,
+          company_name, default_warehouse, default_salesperson,
+          default_maker, default_payment_account, created_at
+   FROM users WHERE id = ?`
+);
 
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
@@ -98,15 +122,37 @@ function requireAuth(req, res, next) {
 
   const decoded = verifyToken(token);
   if (!decoded) {
-    return res.status(401).json({ error: '登录已失效，请重新输入密码登录' });
+    return res.status(401).json({ error: '登录已失效，请重新登录' });
   }
-  req.user = decoded;
+
+  const user = getUserByIdStmt.get(decoded.uid);
+  if (!user) {
+    return res.status(401).json({ error: '账号不存在，请重新登录' });
+  }
+  if (!user.active) {
+    return res.status(401).json({ error: '该账号已被管理员停用' });
+  }
+  if (user.token_version !== decoded.tv) {
+    return res.status(401).json({ error: '密码已变更，请重新登录' });
+  }
+
+  req.user = user;
+  req.tokenExp = decoded.exp;
+  return next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: '仅管理员可执行此操作' });
+  }
   return next();
 }
 
 module.exports = {
-  verifyPassword,
   issueToken,
   verifyToken,
   requireAuth,
+  requireAdmin,
+  formatUserPublic,
+  formatUserConfig,
 };

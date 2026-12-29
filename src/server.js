@@ -7,11 +7,12 @@ if (!process.env.TZ) {
 
 const express = require('express');
 const { db, dbPath } = require('./db');
-const { requireAuth } = require('./middleware/auth');
+const { requireAuth, requireAdmin } = require('./middleware/auth');
 const { router: authRouter } = require('./routes/auth');
 const productsRouter = require('./routes/products');
 const customersRouter = require('./routes/customers');
 const ordersRouter = require('./routes/orders');
+const usersRouter = require('./routes/users');
 
 const app = express();
 app.disable('x-powered-by');
@@ -32,13 +33,16 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, time: new Date().toISOString() });
 });
 
-// Public auth routes
+// Auth & profile routes
 app.use('/api/auth', authRouter);
 
-// Protected business routes
+// Protected tenant-isolated business routes
 app.use('/api/products', requireAuth, productsRouter);
 app.use('/api/customers', requireAuth, customersRouter);
 app.use('/api/orders', requireAuth, ordersRouter);
+
+// Admin-only multi-account management routes
+app.use('/api/users', requireAuth, requireAdmin, usersRouter);
 
 // Unknown API routes return JSON 404
 app.use('/api', (req, res) => {

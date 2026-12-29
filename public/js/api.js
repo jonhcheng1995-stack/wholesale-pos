@@ -1,5 +1,6 @@
 (function (global) {
   const TOKEN_KEY = 'wholesale_pos_token';
+  const LAST_USER_KEY = 'wholesale_pos_last_username';
   let onUnauthorizedCallback = null;
 
   function getToken() {
@@ -19,6 +20,22 @@
       }
     } catch {
       // ignore storage errors
+    }
+  }
+
+  function getLastUsername() {
+    try {
+      return localStorage.getItem(LAST_USER_KEY) || 'admin';
+    } catch {
+      return 'admin';
+    }
+  }
+
+  function setLastUsername(username) {
+    try {
+      if (username) localStorage.setItem(LAST_USER_KEY, username);
+    } catch {
+      // ignore
     }
   }
 
@@ -64,14 +81,27 @@
   global.POSApi = {
     getToken,
     setToken,
+    getLastUsername,
+    setLastUsername,
     setOnUnauthorized,
-    login: (password) =>
+    login: (username, password) =>
       request('/api/auth/login', {
         method: 'POST',
-        body: { password },
+        body: { username, password },
         skipAuth: true,
       }),
     me: () => request('/api/auth/me'),
+    updateProfile: (payload) =>
+      request('/api/auth/profile', { method: 'PUT', body: payload }),
+    changePassword: (payload) =>
+      request('/api/auth/password', { method: 'PUT', body: payload }),
+    getUsers: () => request('/api/users'),
+    createUser: (payload) =>
+      request('/api/users', { method: 'POST', body: payload }),
+    updateUser: (id, payload) =>
+      request(`/api/users/${id}`, { method: 'PUT', body: payload }),
+    deleteUser: (id) =>
+      request(`/api/users/${id}`, { method: 'DELETE' }),
     getProducts: (q = '') =>
       request(`/api/products${q ? `?q=${encodeURIComponent(q)}` : ''}`),
     createProduct: (payload) =>

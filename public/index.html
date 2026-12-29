@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="description" content="轻量级手机端批发快速开单、热敏小票生成与客户商品管理系统" />
+  <meta name="description" content="轻量级手机端批发快速开单、热敏小票生成与多商户独立账号管理系统" />
   <meta name="theme-color" content="#165dff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -22,16 +22,27 @@
         <img src="/icons/icon-192.png" alt="批发开单宝图标" />
         <div>
           <h1>批发开单宝</h1>
-          <p>手机端轻量批发销售开单与小票系统</p>
+          <p>手机端多商户独立批发开单与热敏小票系统</p>
         </div>
       </div>
       <div class="form-group">
-        <label class="form-label" for="login-password">管理员密码</label>
+        <label class="form-label" for="login-username">登录账号</label>
+        <input
+          id="login-username"
+          type="text"
+          class="input"
+          placeholder="请输入账号（管理员默认 admin）"
+          autocomplete="username"
+          required
+        />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="login-password">登录密码</label>
         <input
           id="login-password"
           type="password"
           class="input"
-          placeholder="请输入管理员密码"
+          placeholder="请输入登录密码"
           autocomplete="current-password"
           required
         />
@@ -219,7 +230,98 @@
       <div id="history-list"></div>
     </section>
 
-    <!-- 5. 热敏小票预览与分享页 -->
+    <!-- 5. 我的 / 店铺设置与管理员多账号管理页 -->
+    <section id="view-settings" class="view hidden">
+      <div class="account-banner">
+        <div>
+          <div id="settings-company-display" class="account-banner-title">鲜肉批发部</div>
+          <div id="settings-username-display" class="account-banner-sub">账号：admin</div>
+        </div>
+        <span id="settings-role-pill" class="account-role-pill">超级管理员</span>
+      </div>
+
+      <!-- 仅管理员可见：多商户独立账号管理 -->
+      <section id="admin-users-section" class="card hidden">
+        <div class="card-header">
+          <h2 class="card-title">独立商户账号管理</h2>
+          <button id="btn-open-create-user" type="button" class="btn btn-primary btn-sm">
+            + 开通新账号
+          </button>
+        </div>
+        <p style="margin: 0 0 12px; font-size: 13px; color: var(--ink-muted);">
+          每个账号拥有完全独立的商品库、客户库、历史单据与小票抬头，数据互不可见。
+        </p>
+        <div id="admin-users-list"></div>
+      </section>
+
+      <!-- 当前账号的店铺与小票抬头设置 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">我的店铺与小票设置</h2>
+        </div>
+        <form id="profile-form">
+          <div class="form-group">
+            <label class="form-label" for="profile-company">小票抬头店铺名称 *</label>
+            <input id="profile-company" type="text" class="input" placeholder="例如：兴旺肉类批发部" required />
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="profile-warehouse">默认仓库</label>
+              <input id="profile-warehouse" type="text" class="input" value="默认仓库" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="profile-account">默认收款账户</label>
+              <input id="profile-account" type="text" class="input" value="默认账户" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="profile-salesperson">默认销售员</label>
+              <input id="profile-salesperson" type="text" class="input" value="老板" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="profile-maker">默认制单人</label>
+              <input id="profile-maker" type="text" class="input" value="老板" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block" style="margin-top: 10px;">
+            保存店铺设置
+          </button>
+        </form>
+      </section>
+
+      <!-- 修改当前账号密码 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">修改我的登录密码</h2>
+        </div>
+        <form id="password-form">
+          <div class="form-group">
+            <label class="form-label" for="pw-current">原密码 *</label>
+            <input id="pw-current" type="password" class="input" autocomplete="current-password" required />
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="pw-new">新密码（至少4位）*</label>
+              <input id="pw-new" type="password" class="input" autocomplete="new-password" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="pw-confirm">确认新密码 *</label>
+              <input id="pw-confirm" type="password" class="input" autocomplete="new-password" required />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-outline-primary btn-block" style="margin-top: 10px;">
+            确认修改密码
+          </button>
+        </form>
+      </section>
+
+      <button id="btn-settings-logout" type="button" class="btn btn-danger-soft btn-block">
+        退出当前账号
+      </button>
+    </section>
+
+    <!-- 6. 热敏小票预览与分享页 -->
     <section id="view-receipt" class="view view-receipt hidden">
       <div class="receipt-actions-top">
         <button id="btn-generate-receipt-img" type="button" class="btn btn-success">
@@ -247,23 +349,27 @@
       </button>
     </section>
 
-    <!-- 底部导航栏 -->
+    <!-- 底部导航栏（5 Tab） -->
     <nav class="tabbar" aria-label="主导航">
       <button type="button" class="tab-btn active" data-tab="billing">
         <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
-        <span>快速开单</span>
+        <span>开单</span>
       </button>
       <button type="button" class="tab-btn" data-tab="products">
         <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg>
-        <span>商品管理</span>
+        <span>商品</span>
       </button>
       <button type="button" class="tab-btn" data-tab="customers">
         <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>客户管理</span>
+        <span>客户</span>
       </button>
       <button type="button" class="tab-btn" data-tab="history">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <span>历史单据</span>
+        <span>历史</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+        <span>我的</span>
       </button>
     </nav>
   </div>
@@ -372,6 +478,71 @@
           <input id="cust-remark" type="text" class="input" placeholder="地址、结账习惯等" />
         </div>
         <button type="submit" class="btn btn-primary btn-block">保存客户</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：管理员开通独立新账号 -->
+  <div id="modal-user-create" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">开通独立商户账号</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-user-create">×</button>
+      </div>
+      <form id="user-create-form" class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="new-user-username">登录账号（字母/数字/手机号）*</label>
+          <input id="new-user-username" type="text" class="input" placeholder="例如：zhangsan 或 13800138000" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-user-password">初始登录密码（至少4位）*</label>
+          <input id="new-user-password" type="text" class="input" placeholder="例如：123456" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-user-company">对方小票抬头店铺名称 *</label>
+          <input id="new-user-company" type="text" class="input" placeholder="例如：张氏肉类批发部" required />
+        </div>
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label" for="new-user-warehouse">默认仓库</label>
+            <input id="new-user-warehouse" type="text" class="input" value="默认仓库" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="new-user-salesperson">默认销售员/制单人</label>
+            <input id="new-user-salesperson" type="text" class="input" value="老板" />
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input id="new-user-seed" type="checkbox" checked />
+          <span>自动为其预置测试商品与“散客”（方便对方上手测试）</span>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">立即开通账号</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：管理员编辑账号 / 重置密码 -->
+  <div id="modal-user-edit" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">编辑账号 / 重置密码</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-user-edit">×</button>
+      </div>
+      <form id="user-edit-form" class="modal-body">
+        <input id="edit-user-id" type="hidden" />
+        <div class="form-group">
+          <label class="form-label">登录账号</label>
+          <input id="edit-user-username" type="text" class="input" disabled />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-user-company">小票抬头店铺名称</label>
+          <input id="edit-user-company" type="text" class="input" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-user-password">重置密码（留空则不修改）</label>
+          <input id="edit-user-password" type="text" class="input" placeholder="输入新密码将强制对方重新登录" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">保存修改</button>
       </form>
     </div>
   </div>
