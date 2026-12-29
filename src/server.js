@@ -13,12 +13,13 @@ const productsRouter = require('./routes/products');
 const customersRouter = require('./routes/customers');
 const ordersRouter = require('./routes/orders');
 const usersRouter = require('./routes/users');
+const aiRouter = require('./routes/ai');
 
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '8mb' }));
 
 // Basic lightweight security headers
 app.use((req, res, next) => {
@@ -40,6 +41,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/products', requireAuth, productsRouter);
 app.use('/api/customers', requireAuth, customersRouter);
 app.use('/api/orders', requireAuth, ordersRouter);
+app.use('/api/ai', requireAuth, aiRouter);
 
 // Admin-only multi-account management routes
 app.use('/api/users', requireAuth, requireAdmin, usersRouter);
@@ -54,13 +56,12 @@ const publicDir = path.resolve(__dirname, '../public');
 app.use(
   express.static(publicDir, {
     etag: true,
-    maxAge: '1h',
+    maxAge: '7d',
     setHeaders: (res, filePath) => {
-      if (
-        filePath.endsWith('sw.js') ||
-        filePath.endsWith('index.html') ||
-        filePath.endsWith('manifest.json')
-      ) {
+      const isImmutableVendor =
+        filePath.includes(`${path.sep}vendor${path.sep}`) ||
+        filePath.includes(`${path.sep}icons${path.sep}`);
+      if (!isImmutableVendor) {
         res.setHeader('Cache-Control', 'no-cache');
       }
     },

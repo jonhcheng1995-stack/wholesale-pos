@@ -1,11 +1,11 @@
-const CACHE_NAME = 'wholesale-pos-v3';
+const CACHE_NAME = 'wholesale-pos-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/css/style.css',
-  '/js/api.js',
-  '/js/app.js',
+  '/css/style.css?v=4',
+  '/js/api.js?v=4',
+  '/js/app.js?v=4',
   '/js/vendor/html2canvas.min.js',
   '/js/vendor/qrcode.js',
   '/icons/icon-192.png',

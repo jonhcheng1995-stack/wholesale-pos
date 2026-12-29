@@ -30,6 +30,13 @@
     currentReceipt: null,
     lastGeneratedImgDataUrl: '',
     a4NativeZoom: false,
+    ai: {
+      enabled: false,
+      provider: 'gemini',
+      model: 'gemini-helium',
+      lastImageDataUrl: '',
+      lastResult: null,
+    },
   };
 
   let cartUidSeq = 1;
@@ -174,10 +181,11 @@
     // Populate settings page profile inputs & banner
     $('settings-company-display').textContent = cfg.companyName || '批发部';
     if (state.user) {
+      const isAdmin = state.user.role === 'admin';
       $('settings-username-display').textContent = `登录账号：${state.user.username}`;
-      $('settings-role-pill').textContent =
-        state.user.role === 'admin' ? '超级管理员' : '独立商户';
-      $('admin-users-section').classList.toggle('hidden', state.user.role !== 'admin');
+      $('settings-role-pill').textContent = isAdmin ? '超级管理员' : '独立商户';
+      $('admin-users-section').classList.toggle('hidden', !isAdmin);
+      $('admin-ai-section').classList.toggle('hidden', !isAdmin);
     }
     $('profile-company').value = cfg.companyName || '';
     $('profile-warehouse').value = cfg.defaultWarehouse || '默认仓库';
@@ -197,7 +205,7 @@
       }
       applyConfigDefaults();
       showApp();
-      await Promise.all([loadProducts(), loadCustomers()]);
+      await Promise.all([loadProducts(), loadCustomers(), loadAiStatus()]);
       if (state.customers.length > 0) {
         const defaultCust =
           state.customers.find((c) => c.name === '散客') || state.customers[0];
@@ -251,6 +259,7 @@
       applyConfigDefaults();
       if (state.user && state.user.role === 'admin') {
         loadAdminUsers();
+        loadAdminAiConfig();
       }
     } else if (viewName === 'receipt') {
       requestAnimationFrame(fitA4Preview);
@@ -475,7 +484,7 @@
           <div class="cart-item" data-cart-uid="${item.uid}">
             <div class="cart-item-top">
               <div class="cart-item-name">
-                <span class="cart-item-code num">${escapeHtml(item.product_code)}</span>
+                <span class="cart-item-code num">${escapeHtml(item.product_code || '临时')}</span>
                 <span>${escapeHtml(item.product_name)}</span>
                 <span class="price-edited-tag ${isEditedPrice ? '' : 'hidden'}" data-edited-tag="${item.uid}">已改价</span>
               </div>
@@ -1184,6 +1193,329 @@
     }
   }
 
+  // ===== AI Photo Bill Scan & Admin AI Settings =====
+  const AI_MODEL_PRESETS = {
+    gemini: [
+      { label: 'gemini-helium (推荐默认)', model: 'gemini-helium', baseUrl: '' },
+      { label: 'gemini-4-neon (复杂手写)', model: 'gemini-4-neon', baseUrl: '' },
+      { label: 'gemini-3.5-flash-lite (极速)', model: 'gemini-3.5-flash-lite', baseUrl: '' },
+    ],
+    openai: [
+      {
+        label: '通义千问 qwen-vl-max',
+        model: 'qwen-vl-max',
+        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      },
+      {
+        label: '硅基流动 Qwen2.5-VL-72B',
+        model: 'Qwen/Qwen2.5-VL-72B-Instruct',
+        baseUrl: 'https://api.siliconflow.cn/v1',
+      },
+      {
+        label: 'OpenAI gpt-4o-mini',
+        model: 'gpt-4o-mini',
+        baseUrl: 'https://api.openai.com/v1',
+      },
+    ],
+  };
+
+  async function loadAiStatus() {
+    try {
+      const s = await api.getAiStatus();
+      state.ai.enabled = Boolean(s && s.enabled);
+      state.ai.provider = (s && s.provider) || 'gemini';
+      state.ai.model = (s && s.model) || 'gemini-helium';
+    } catch {
+      state.ai.enabled = false;
+    }
+  }
+
+  function renderAiModelPresets(provider) {
+    const wrap = $('ai-model-presets');
+    if (!wrap) return;
+    const list = AI_MODEL_PRESETS[provider] || AI_MODEL_PRESETS.gemini;
+    wrap.innerHTML = list
+      .map(
+        (p, idx) =>
+          `<button type="button" class="ai-preset-chip" data-ai-preset="${provider}:${idx}">${escapeHtml(p.label)}</button>`
+      )
+      .join('');
+  }
+
+  function applyAiConfigToForm(cfg) {
+    const provider = cfg.provider === 'openai' ? 'openai' : 'gemini';
+    $('ai-provider').value = provider;
+    $('ai-model').value = cfg.model || (provider === 'gemini' ? 'gemini-helium' : 'qwen-vl-max');
+    $('ai-base-url').value = cfg.baseUrl || '';
+    $('ai-api-key').value = '';
+    $('ai-api-key').placeholder = cfg.hasApiKey
+      ? `已配置：${cfg.maskedApiKey}（留空则保持不变）`
+      : '粘贴你的 Gemini 或 OpenAI 兼容 API Key';
+
+    const badge = $('ai-config-badge');
+    if (cfg.hasApiKey) {
+      badge.className = 'badge badge-green';
+      badge.textContent = `已启用 · ${cfg.model || provider}`;
+    } else {
+      badge.className = 'badge badge-amber';
+      badge.textContent = '未配置';
+    }
+    renderAiModelPresets(provider);
+  }
+
+  async function loadAdminAiConfig() {
+    try {
+      const cfg = await api.getAiConfig();
+      state.ai.enabled = Boolean(cfg.hasApiKey);
+      state.ai.provider = cfg.provider || 'gemini';
+      state.ai.model = cfg.model || 'gemini-helium';
+      applyAiConfigToForm(cfg);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function compressImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('图片格式无法解析，请重新拍照或截图'));
+        img.onload = () => {
+          const maxEdge = 1600;
+          let { width, height } = img;
+          if (width > maxEdge || height > maxEdge) {
+            if (width >= height) {
+              height = Math.round((height * maxEdge) / width);
+              width = maxEdge;
+            } else {
+              width = Math.round((width * maxEdge) / height);
+              height = maxEdge;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openAiScanModal() {
+    $('ai-error-box').classList.add('hidden');
+    $('ai-loading-box').classList.add('hidden');
+    const isAdmin = state.user && state.user.role === 'admin';
+    const unconf = $('ai-unconfigured-notice');
+    if (!state.ai.enabled) {
+      unconf.classList.remove('hidden');
+      $('ai-unconfigured-text').textContent = isAdmin
+        ? '尚未配置 AI API Key。点击下方按钮到「我的」填入 Gemini（支持免费额度）或通义/豆包 Key 后即可拍照识单。'
+        : '管理员尚未开通 AI 拍照识单功能，请联系管理员在后台配置 API Key。';
+      $('btn-goto-ai-settings').classList.toggle('hidden', !isAdmin);
+    } else {
+      unconf.classList.add('hidden');
+    }
+    openModal('modal-ai-scan');
+  }
+
+  function renderAiScanResult(res) {
+    state.ai.lastResult = res;
+    const warnBox = $('ai-warnings-box');
+    if (res.warnings && res.warnings.length > 0) {
+      warnBox.innerHTML = res.warnings.map((w) => `<div>• ${escapeHtml(w)}</div>`).join('');
+      warnBox.classList.remove('hidden');
+    } else {
+      warnBox.classList.add('hidden');
+    }
+
+    const metaParts = [];
+    if (res.customer_name) {
+      metaParts.push(
+        `<span>客户：<strong>${escapeHtml(res.customer_name)}</strong> <span class="badge ${
+          res.customer_matched ? 'badge-green' : 'badge-amber'
+        }">${res.customer_matched ? '已匹配客户库' : '临时客户名'}</span></span>`
+      );
+    }
+    if (res.delivery_method) {
+      metaParts.push(`<span>发货：<strong>${escapeHtml(res.delivery_method)}</strong></span>`);
+    }
+    if (res.business_date) {
+      metaParts.push(`<span class="num">日期：<strong>${escapeHtml(res.business_date)}</strong></span>`);
+    }
+    if (res.rounding_amount > 0) {
+      metaParts.push(`<span class="num">抹零：<strong>¥${fmtMoney(res.rounding_amount)}</strong></span>`);
+    }
+    if (res.remark) {
+      metaParts.push(`<span>备注：<strong>${escapeHtml(res.remark)}</strong></span>`);
+    }
+    $('ai-meta-summary').innerHTML =
+      metaParts.length > 0
+        ? metaParts.join('')
+        : '<span>未识别到特定客户或备注，将保持当前开单页客户信息。</span>';
+
+    const listEl = $('ai-items-list');
+    const items = res.items || [];
+    if (items.length === 0) {
+      listEl.innerHTML =
+        '<div class="cart-empty"><p>图片中未识别到商品明细，请尝试拍摄更清晰的照片或在上方补充提示后重新识别。</p></div>';
+    } else {
+      listEl.innerHTML = items
+        .map((it, idx) => {
+          const priceTag =
+            it.price_source === 'photo'
+              ? '<span class="badge badge-blue">单据价</span>'
+              : it.price_source === 'catalog'
+                ? '<span class="badge badge-green">默认价</span>'
+                : it.price_source === 'computed'
+                  ? '<span class="badge badge-blue">反算单价</span>'
+                  : '<span class="badge badge-danger">需补单价</span>';
+          const rawDiff =
+            it.raw_name && it.raw_name !== it.product_name
+              ? `<span>原字：${escapeHtml(it.raw_name)}</span>`
+              : '';
+          return `
+            <label class="ai-item-row">
+              <input type="checkbox" data-ai-idx="${idx}" checked />
+              <div class="ai-item-body">
+                <div class="ai-item-head">
+                  <span class="ai-item-title">
+                    <span class="cart-item-code num">${escapeHtml(it.product_code || '临时')}</span>
+                    ${escapeHtml(it.product_name)}
+                  </span>
+                  <span class="badge ${it.matched ? 'badge-green' : 'badge-amber'}">
+                    ${it.matched ? '已匹配商品库' : '临时商品'}
+                  </span>
+                </div>
+                <div class="ai-item-sub num">
+                  <span>数量：<strong>${fmtQty(it.qty)}</strong></span>
+                  <span>单价：<strong>¥${fmtMoney(it.unit_price)}</strong></span>
+                  <span>金额：<strong>¥${fmtMoney(it.line_amount)}</strong></span>
+                  ${priceTag}
+                  ${rawDiff}
+                  ${it.note ? `<span>(${escapeHtml(it.note)})</span>` : ''}
+                </div>
+              </div>
+            </label>`;
+        })
+        .join('');
+    }
+
+    $('ai-result-panel').classList.remove('hidden');
+  }
+
+  async function runAiBillScan(dataUrl) {
+    if (!dataUrl) return;
+    state.ai.lastImageDataUrl = dataUrl;
+    $('ai-preview-img').src = dataUrl;
+    $('ai-preview-wrap').classList.remove('hidden');
+    $('btn-ai-rescan').classList.remove('hidden');
+    $('ai-error-box').classList.add('hidden');
+    $('ai-result-panel').classList.add('hidden');
+    $('ai-loading-box').classList.remove('hidden');
+
+    try {
+      const resp = await api.scanBill({
+        image: dataUrl,
+        hint: $('ai-scan-hint').value.trim(),
+      });
+      renderAiScanResult(resp.result || { items: [], warnings: [] });
+      const cnt = (resp.result?.items || []).length;
+      showToast(cnt > 0 ? `AI 已识别出 ${cnt} 项商品，请核对后填入` : '未识别到商品行');
+    } catch (err) {
+      $('ai-error-box').textContent = err.message || 'AI 识图失败';
+      $('ai-error-box').classList.remove('hidden');
+    } finally {
+      $('ai-loading-box').classList.add('hidden');
+    }
+  }
+
+  async function handleAiFileSelected(file) {
+    if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) {
+      showToast('请选择图片文件');
+      return;
+    }
+    try {
+      const compressed = await compressImageFile(file);
+      await runAiBillScan(compressed);
+    } catch (err) {
+      $('ai-error-box').textContent = err.message || '图片处理失败';
+      $('ai-error-box').classList.remove('hidden');
+    }
+  }
+
+  function applyAiScanResult(mode) {
+    const res = state.ai.lastResult;
+    if (!res) return;
+
+    const checkedIndices = Array.from(
+      document.querySelectorAll('#ai-items-list input[type="checkbox"][data-ai-idx]:checked')
+    ).map((el) => Number(el.getAttribute('data-ai-idx')));
+
+    const selectedItems = checkedIndices
+      .map((i) => res.items[i])
+      .filter(Boolean);
+
+    if (selectedItems.length === 0) {
+      showToast('请至少勾选一条要填入的商品');
+      return;
+    }
+
+    // Apply customer when replacing or when currently set to default walk-in ("散客")
+    if (res.customer_name && (mode === 'replace' || state.billing.customerName === '散客')) {
+      const foundCust = res.customer_id
+        ? state.customers.find((c) => c.id === res.customer_id)
+        : null;
+      if (foundCust) {
+        selectBillingCustomer(foundCust);
+      } else {
+        state.billing.customerId = null;
+        state.billing.customerName = res.customer_name;
+        $('billing-customer-display').textContent = `${res.customer_name}（临时客户）`;
+      }
+    }
+
+    if (res.delivery_method === '配送' || res.delivery_method === '自提') {
+      state.billing.deliveryMethod = res.delivery_method;
+      document.querySelectorAll('[data-delivery]').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-delivery') === res.delivery_method);
+      });
+    }
+
+    if (mode === 'replace') {
+      state.billing.cart = [];
+      if (res.business_date) $('billing-date').value = res.business_date;
+      $('billing-rounding').value = res.rounding_amount > 0 ? fmtMoney(res.rounding_amount) : '';
+      if (res.remark) $('billing-remark').value = res.remark;
+    } else if (res.remark && !$('billing-remark').value.trim()) {
+      $('billing-remark').value = res.remark;
+    }
+
+    for (const it of selectedItems) {
+      state.billing.cart.push({
+        uid: cartUidSeq++,
+        product_id: it.product_id || null,
+        product_code: it.product_code || '',
+        product_name: it.product_name,
+        default_price: Number(it.default_price) || 0,
+        qtyStr: fmtQty(it.qty),
+        priceStr: fmtMoney(it.unit_price),
+      });
+    }
+
+    renderCart();
+    closeModal('modal-ai-scan');
+    showToast(`已填入 ${selectedItems.length} 项商品，请核对数量与单价后开单`);
+  }
+
   function doLogout() {
     if (confirm('确定退出当前登录账号吗？')) {
       api.setToken('');
@@ -1694,6 +2026,118 @@
         switchView('history');
       } catch (err) {
         showToast(err.message);
+      }
+    });
+
+    // AI Photo Bill Scan events
+    $('btn-open-ai-scan').addEventListener('click', openAiScanModal);
+    $('btn-goto-ai-settings').addEventListener('click', () => {
+      closeModal('modal-ai-scan');
+      switchView('settings');
+      setTimeout(() => {
+        const sec = $('admin-ai-section');
+        if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    });
+    $('btn-ai-take-photo').addEventListener('click', () => {
+      $('ai-camera-input').value = '';
+      $('ai-camera-input').click();
+    });
+    $('btn-ai-pick-gallery').addEventListener('click', () => {
+      $('ai-gallery-input').value = '';
+      $('ai-gallery-input').click();
+    });
+    $('ai-camera-input').addEventListener('change', (e) => {
+      handleAiFileSelected(e.target.files && e.target.files[0]);
+    });
+    $('ai-gallery-input').addEventListener('change', (e) => {
+      handleAiFileSelected(e.target.files && e.target.files[0]);
+    });
+    $('btn-ai-rescan').addEventListener('click', () => {
+      if (state.ai.lastImageDataUrl) {
+        runAiBillScan(state.ai.lastImageDataUrl);
+      }
+    });
+    $('btn-ai-apply-replace').addEventListener('click', () => applyAiScanResult('replace'));
+    $('btn-ai-apply-append').addEventListener('click', () => applyAiScanResult('append'));
+
+    // Support Ctrl+V pasting screenshots directly into the AI Scan modal on desktop
+    window.addEventListener('paste', (e) => {
+      const modal = $('modal-ai-scan');
+      if (!modal || modal.classList.contains('hidden')) return;
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            handleAiFileSelected(file);
+            break;
+          }
+        }
+      }
+    });
+
+    // Admin AI config form & presets
+    $('ai-provider').addEventListener('change', (e) => {
+      const p = e.target.value === 'openai' ? 'openai' : 'gemini';
+      renderAiModelPresets(p);
+      if (p === 'gemini') {
+        $('ai-model').value = 'gemini-helium';
+        $('ai-base-url').value = '';
+      } else if (!$('ai-base-url').value.trim()) {
+        $('ai-model').value = 'qwen-vl-max';
+        $('ai-base-url').value = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+      }
+    });
+
+    $('ai-model-presets').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-ai-preset]');
+      if (!chip) return;
+      const [prov, idxStr] = chip.getAttribute('data-ai-preset').split(':');
+      const preset = (AI_MODEL_PRESETS[prov] || [])[Number(idxStr)];
+      if (!preset) return;
+      $('ai-model').value = preset.model;
+      $('ai-base-url').value = preset.baseUrl;
+      showToast(`已填入预设：${preset.model}`);
+    });
+
+    $('ai-config-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        provider: $('ai-provider').value,
+        model: $('ai-model').value.trim(),
+        baseUrl: $('ai-base-url').value.trim(),
+      };
+      const rawKey = $('ai-api-key').value.trim();
+      if (rawKey) payload.apiKey = rawKey;
+
+      try {
+        const saved = await api.updateAiConfig(payload);
+        state.ai.enabled = Boolean(saved.hasApiKey);
+        state.ai.provider = saved.provider;
+        state.ai.model = saved.model;
+        applyAiConfigToForm(saved);
+        showToast('AI 拍照识单设置已保存');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $('btn-test-ai-config').addEventListener('click', async () => {
+      const btn = $('btn-test-ai-config');
+      const oldText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '测试中...';
+      try {
+        const res = await api.testAiConfig();
+        showToast(`连通成功！(${res.model} -> ${res.reply})`, 3200);
+      } catch (err) {
+        showToast(err.message, 3800);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
       }
     });
   }

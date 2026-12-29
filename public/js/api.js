@@ -125,5 +125,13 @@
       request('/api/orders', { method: 'POST', body: payload }),
     deleteOrder: (id) =>
       request(`/api/orders/${id}`, { method: 'DELETE' }),
+    getAiStatus: () => request('/api/ai/status'),
+    getAiConfig: () => request('/api/ai/config'),
+    updateAiConfig: (payload) =>
+      request('/api/ai/config', { method: 'PUT', body: payload }),
+    testAiConfig: () =>
+      request('/api/ai/test', { method: 'POST' }),
+    scanBill: (payload) =>
+      request('/api/ai/scan-bill', { method: 'POST', body: payload }),
   };
 })(window);
