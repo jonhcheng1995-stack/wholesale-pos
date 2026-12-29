@@ -1,0 +1,32 @@
+# ==============================================================================
+# 极简 Caddyfile（自动配置 HTTPS 反向代理到本机 127.0.0.1:38200）
+# 后端仅监听 127.0.0.1:38200，不占用公网常规端口，避免与 VPN 冲突
+# ==============================================================================
+
+# 【方案 A】如果 VPS 上 80 和 443 端口未被 VPN 占用（例如 WireGuard / Hysteria2 UDP / 非 443 节点）
+# 直接使用下面 4 行即可自动申请 Let's Encrypt HTTPS 证书：
+pos.jonhcheng.top {
+    encode gzip zstd
+    reverse_proxy 127.0.0.1:38200
+}
+
+# ==============================================================================
+# 【方案 B】如果 VPS 的 TCP 443 已被 VPN（如 Xray / Reality / V2Ray / Trojan / sing-box）占用：
+# 请注释掉上面的方案 A，取消下面块注释，让 Caddy 监听 Cloudflare 支持的非冲突端口（如 8443 或 2053）
+# 并关闭 Caddy 默认的 80 自动跳转（避免抢占 80）：
+#
+# {
+#     auto_https disable_redirects
+#     http_port 38080
+#     https_port 8443
+# }
+#
+# pos.jonhcheng.top:8443 {
+#     encode gzip zstd
+#     reverse_proxy 127.0.0.1:38200
+# }
+#
+# 提示：在 Cloudflare 开启橙色云朵代理后，可在 Cloudflare 控制台 -> Rules -> Origin Rules
+# 中将 pos.jonhcheng.top 回源端口设为 8443，这样手机浏览器直接访问 https://pos.jonhcheng.top
+# 无需输入端口号，且与原 VPN 的 443 端口 100% 互不冲突！
+# ==============================================================================

@@ -1,0 +1,22 @@
+{
+  "name": "wholesale-pos",
+  "version": "1.0.0",
+  "description": "Lightweight Mobile-First PWA wholesale billing & thermal receipt system (Node.js + Express + SQLite)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "html2canvas": "^1.4.1",
+    "qrcode-generator": "^1.4.4"
+  },
+  "allowScripts": {
+    "better-sqlite3@11.10.0": true
+  }
+}

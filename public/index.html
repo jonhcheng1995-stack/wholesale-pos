@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="description" content="轻量级手机端批发快速开单、热敏小票生成与客户商品管理系统" />
+  <meta name="theme-color" content="#165dff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="批发开单" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>批发开单宝 · 销售开单系统</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- 登录遮罩 -->
+  <div id="login-overlay" class="login-overlay">
+    <form id="login-form" class="login-card">
+      <div class="login-brand">
+        <img src="/icons/icon-192.png" alt="批发开单宝图标" />
+        <div>
+          <h1>批发开单宝</h1>
+          <p>手机端轻量批发销售开单与小票系统</p>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="login-password">管理员密码</label>
+        <input
+          id="login-password"
+          type="password"
+          class="input"
+          placeholder="请输入管理员密码"
+          autocomplete="current-password"
+          required
+        />
+      </div>
+      <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">
+        立即登录
+      </button>
+      <div id="login-error" class="login-error hidden"></div>
+    </form>
+  </div>
+
+  <!-- 主应用容器 -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <h1 id="topbar-title" class="topbar-title">快速开单</h1>
+      <div class="topbar-actions">
+        <button id="btn-reset-order" type="button" class="topbar-btn">清空</button>
+        <button id="btn-logout" type="button" class="topbar-btn">退出</button>
+      </div>
+    </header>
+
+    <!-- 1. 快速开单页（首页） -->
+    <main id="view-billing" class="view view-billing">
+      <!-- 客户与基础单据信息 -->
+      <section class="card">
+        <button id="btn-open-customer-picker" type="button" class="customer-trigger">
+          <span class="customer-trigger-main">
+            <span class="customer-trigger-label">当前客户（点击搜索或新增）</span>
+            <span id="billing-customer-display" class="customer-trigger-value">散客</span>
+          </span>
+          <span class="customer-trigger-arrow">切换 ▾</span>
+        </button>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label" for="billing-warehouse">仓库</label>
+            <input id="billing-warehouse" type="text" class="input" value="默认仓库" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">发货方式</label>
+            <div class="segmented" role="group" aria-label="发货方式">
+              <button type="button" class="segmented-btn active" data-delivery="自提">自提</button>
+              <button type="button" class="segmented-btn" data-delivery="配送">配送</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label class="form-label" for="billing-salesperson">销售员</label>
+            <input id="billing-salesperson" type="text" class="input" value="老板" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="billing-maker">制单人</label>
+            <input id="billing-maker" type="text" class="input" value="老板" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="billing-date">业务日期</label>
+          <input id="billing-date" type="date" class="input" />
+        </div>
+      </section>
+
+      <!-- 商品明细区 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">商品明细</h2>
+          <button id="btn-open-product-picker" type="button" class="btn btn-primary btn-sm">
+            + 搜索/选商品
+          </button>
+        </div>
+
+        <!-- 常用商品快捷点选 -->
+        <div id="quick-product-chips" class="quick-chips"></div>
+
+        <!-- 已选商品列表 -->
+        <div id="cart-items-container"></div>
+      </section>
+
+      <!-- 结算区 -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">结算与收款</h2>
+        </div>
+
+        <div class="settle-summary-row">
+          <span>合计数量</span>
+          <strong id="settle-total-qty" class="num">0</strong>
+        </div>
+        <div class="settle-summary-row">
+          <span>折前总金额</span>
+          <strong id="settle-pre-discount" class="num">¥0.00</strong>
+        </div>
+
+        <div class="form-group" style="margin-top: 10px;">
+          <label class="form-label" for="billing-rounding">抹零金额（元）</label>
+          <div class="rounding-row">
+            <input
+              id="billing-rounding"
+              type="text"
+              inputmode="decimal"
+              class="input num"
+              placeholder="0.00"
+              value=""
+            />
+            <button id="btn-auto-round-cents" type="button" class="btn btn-outline-primary btn-sm">
+              抹角分
+            </button>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top: 10px;">
+          <div class="form-group">
+            <label class="form-label" for="billing-account">收款账户</label>
+            <select id="billing-account" class="select">
+              <option value="默认账户">默认账户</option>
+              <option value="微信收款">微信收款</option>
+              <option value="支付宝">支付宝</option>
+              <option value="现金">现金</option>
+              <option value="银行转账">银行转账</option>
+              <option value="挂账欠款">挂账欠款</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="billing-remark">单据备注</label>
+            <input id="billing-remark" type="text" class="input" placeholder="选填" />
+          </div>
+        </div>
+
+        <div class="actual-box">
+          <span class="actual-box-label">实收金额</span>
+          <span id="settle-actual-amount" class="actual-box-val num">¥0.00</span>
+        </div>
+      </section>
+
+      <!-- 底部吸底提交栏 -->
+      <div class="billing-sticky-bar">
+        <div class="sticky-totals">
+          <span id="sticky-qty-text" class="sticky-qty num">共 0 项 · 数量 0</span>
+          <span id="sticky-amount-text" class="sticky-amount num">¥0.00</span>
+        </div>
+        <button id="btn-submit-order" type="button" class="btn btn-primary btn-submit-order">
+          提交开单
+        </button>
+      </div>
+    </main>
+
+    <!-- 2. 商品管理页 -->
+    <section id="view-products" class="view hidden">
+      <div class="toolbar">
+        <input id="products-search" type="search" class="input" placeholder="搜索商品编号或名称..." />
+        <button id="btn-add-product" type="button" class="btn btn-primary">+ 新增</button>
+      </div>
+      <div id="products-list"></div>
+    </section>
+
+    <!-- 3. 客户管理页 -->
+    <section id="view-customers" class="view hidden">
+      <div class="toolbar">
+        <input id="customers-search" type="search" class="input" placeholder="搜索客户名、电话或备注..." />
+        <button id="btn-add-customer" type="button" class="btn btn-primary">+ 新增</button>
+      </div>
+      <div id="customers-list"></div>
+    </section>
+
+    <!-- 4. 历史单据页 -->
+    <section id="view-history" class="view hidden">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">今日营业额</div>
+          <div id="kpi-today-amount" class="kpi-value num">¥0.00</div>
+          <div id="kpi-today-count" class="kpi-sub num">0 笔单据</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">本月营业额</div>
+          <div id="kpi-month-amount" class="kpi-value num">¥0.00</div>
+          <div id="kpi-month-count" class="kpi-sub num">0 笔单据</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="history-search" type="search" class="input" placeholder="按客户名称或单号搜索..." />
+      </div>
+      <div id="history-list"></div>
+    </section>
+
+    <!-- 5. 热敏小票预览与分享页 -->
+    <section id="view-receipt" class="view view-receipt hidden">
+      <div class="receipt-actions-top">
+        <button id="btn-generate-receipt-img" type="button" class="btn btn-success">
+          生成小票图片
+        </button>
+        <button id="btn-print-receipt" type="button" class="btn btn-primary">
+          浏览器打印
+        </button>
+      </div>
+
+      <div class="receipt-stage">
+        <article id="receipt-paper" class="receipt-paper" aria-label="热敏销售小票"></article>
+      </div>
+
+      <div class="receipt-secondary-actions">
+        <button id="btn-receipt-new-order" type="button" class="btn btn-outline-primary">
+          继续开新单
+        </button>
+        <button id="btn-receipt-back-history" type="button" class="btn btn-outline">
+          返回历史单据
+        </button>
+      </div>
+      <button id="btn-receipt-delete" type="button" class="btn btn-danger-soft btn-block btn-sm">
+        作废并删除此单据
+      </button>
+    </section>
+
+    <!-- 底部导航栏 -->
+    <nav class="tabbar" aria-label="主导航">
+      <button type="button" class="tab-btn active" data-tab="billing">
+        <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+        <span>快速开单</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="products">
+        <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96 12 12.01l8.73-5.05M12 22.08V12"/></svg>
+        <span>商品管理</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="customers">
+        <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>客户管理</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="history">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>历史单据</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 弹窗：选择/新增客户 -->
+  <div id="modal-customer-picker" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">选择客户</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-customer-picker">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="toolbar">
+          <input id="picker-customer-search" type="search" class="input" placeholder="搜索客户名或手机号..." />
+          <button id="btn-toggle-inline-customer" type="button" class="btn btn-outline-primary btn-sm">
+            + 新客户
+          </button>
+        </div>
+
+        <form id="inline-customer-form" class="quick-add-box hidden">
+          <div class="form-group">
+            <label class="form-label" for="inline-cust-name">新客户名称 *</label>
+            <input id="inline-cust-name" type="text" class="input" placeholder="例如：陈老板火锅店" required />
+          </div>
+          <div class="grid-2">
+            <div class="form-group">
+              <label class="form-label" for="inline-cust-phone">联系方式</label>
+              <input id="inline-cust-phone" type="tel" class="input" placeholder="手机号" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="inline-cust-remark">备注</label>
+              <input id="inline-cust-remark" type="text" class="input" placeholder="档口/地址" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-sm" style="margin-top: 8px;">
+            保存并选中此客户
+          </button>
+        </form>
+
+        <div id="picker-customer-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：搜索/添加商品 -->
+  <div id="modal-product-picker" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">点选添加商品</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-product-picker">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="toolbar">
+          <input id="picker-product-search" type="search" class="input" placeholder="输入编号（如 00003）或名称搜索..." />
+        </div>
+        <div id="picker-product-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：商品新增/编辑 -->
+  <div id="modal-product-form" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="product-form-title" class="modal-title">新增商品</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-product-form">×</button>
+      </div>
+      <form id="product-form" class="modal-body">
+        <input id="prod-id" type="hidden" />
+        <div class="form-group">
+          <label class="form-label" for="prod-code">商品编号 *</label>
+          <input id="prod-code" type="text" class="input" placeholder="例如：00008" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="prod-name">商品名称 *</label>
+          <input id="prod-name" type="text" class="input" placeholder="例如：五花肉" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="prod-price">默认单价（元）*</label>
+          <input id="prod-price" type="text" inputmode="decimal" class="input num" placeholder="例如：15.50" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">保存商品</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：客户新增/编辑 -->
+  <div id="modal-customer-form" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="customer-form-title" class="modal-title">新增客户</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-customer-form">×</button>
+      </div>
+      <form id="customer-form" class="modal-body">
+        <input id="cust-id" type="hidden" />
+        <div class="form-group">
+          <label class="form-label" for="cust-name">客户名称 *</label>
+          <input id="cust-name" type="text" class="input" placeholder="例如：张记烧腊店" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cust-phone">联系方式</label>
+          <input id="cust-phone" type="tel" class="input" placeholder="手机号或座机" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cust-remark">备注</label>
+          <input id="cust-remark" type="text" class="input" placeholder="地址、结账习惯等" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">保存客户</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗：小票图片分享/保存 -->
+  <div id="modal-receipt-image" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">小票长图已生成</h3>
+        <button type="button" class="modal-close" data-close-modal="modal-receipt-image">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="share-hint">手机端请直接长按下方小票图片，保存相册或转发微信</div>
+        <img id="generated-receipt-img" class="share-img-preview" alt="热敏小票图片" />
+        <div class="grid-2">
+          <button id="btn-download-receipt-img" type="button" class="btn btn-primary">
+            下载图片
+          </button>
+          <button id="btn-share-receipt-img" type="button" class="btn btn-success">
+            调用系统分享
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全局轻提示 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/js/vendor/qrcode.js"></script>
+  <script src="/js/vendor/html2canvas.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
