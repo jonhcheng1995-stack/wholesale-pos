@@ -129,8 +129,22 @@ router.get('/:idOrNo', (req, res) => {
   const isNumeric = /^\d+$/.test(param);
 
   const order = isNumeric
-    ? db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(Number(param), userId)
-    : db.prepare('SELECT * FROM orders WHERE order_no = ? AND user_id = ?').get(param, userId);
+    ? db
+        .prepare(
+          `SELECT o.*, COALESCE(c.phone, '') AS customer_phone, COALESCE(c.remark, '') AS customer_remark
+           FROM orders o
+           LEFT JOIN customers c ON o.customer_id = c.id
+           WHERE o.id = ? AND o.user_id = ?`
+        )
+        .get(Number(param), userId)
+    : db
+        .prepare(
+          `SELECT o.*, COALESCE(c.phone, '') AS customer_phone, COALESCE(c.remark, '') AS customer_remark
+           FROM orders o
+           LEFT JOIN customers c ON o.customer_id = c.id
+           WHERE o.order_no = ? AND o.user_id = ?`
+        )
+        .get(param, userId);
 
   if (!order) {
     return res.status(404).json({ error: '销售单不存在' });
@@ -297,7 +311,12 @@ router.post('/', (req, res) => {
     }
 
     const savedOrder = db
-      .prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?')
+      .prepare(
+        `SELECT o.*, COALESCE(c.phone, '') AS customer_phone, COALESCE(c.remark, '') AS customer_remark
+         FROM orders o
+         LEFT JOIN customers c ON o.customer_id = c.id
+         WHERE o.id = ? AND o.user_id = ?`
+      )
       .get(orderId, userId);
     const savedItems = db
       .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC')

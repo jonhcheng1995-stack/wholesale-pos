@@ -22,7 +22,7 @@
         <img src="/icons/icon-192.png" alt="批发开单宝图标" />
         <div>
           <h1>批发开单宝</h1>
-          <p>手机端多商户独立批发开单与热敏小票系统</p>
+          <p>手机端多商户独立批发开单与 A4 横版销售单系统</p>
         </div>
       </div>
       <div class="form-group">
@@ -249,19 +249,19 @@
           </button>
         </div>
         <p style="margin: 0 0 12px; font-size: 13px; color: var(--ink-muted);">
-          每个账号拥有完全独立的商品库、客户库、历史单据与小票抬头，数据互不可见。
+          每个账号拥有完全独立的商品库、客户库、历史单据与销售单抬头，数据互不可见。
         </p>
         <div id="admin-users-list"></div>
       </section>
 
-      <!-- 当前账号的店铺与小票抬头设置 -->
+      <!-- 当前账号的店铺与单据抬头设置 -->
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title">我的店铺与小票设置</h2>
+          <h2 class="card-title">我的店铺与销售单设置</h2>
         </div>
         <form id="profile-form">
           <div class="form-group">
-            <label class="form-label" for="profile-company">小票抬头店铺名称 *</label>
+            <label class="form-label" for="profile-company">销售单抬头店铺名称 *</label>
             <input id="profile-company" type="text" class="input" placeholder="例如：兴旺肉类批发部" required />
           </div>
           <div class="grid-2">
@@ -321,19 +321,28 @@
       </button>
     </section>
 
-    <!-- 6. 热敏小票预览与分享页 -->
+    <!-- 6. A4 横版销售单预览与打印/分享页 -->
     <section id="view-receipt" class="view view-receipt hidden">
       <div class="receipt-actions-top">
         <button id="btn-generate-receipt-img" type="button" class="btn btn-success">
-          生成小票图片
+          生成单据图片
         </button>
         <button id="btn-print-receipt" type="button" class="btn btn-primary">
-          浏览器打印
+          A4 横向打印
         </button>
       </div>
 
-      <div class="receipt-stage">
-        <article id="receipt-paper" class="receipt-paper" aria-label="热敏销售小票"></article>
+      <div class="a4-toolbar">
+        <span class="a4-toolbar-tip">A4 横版销售单（297×210mm）</span>
+        <button id="btn-toggle-a4-zoom" type="button" class="btn btn-outline-primary btn-sm">
+          1:1 原尺寸查看
+        </button>
+      </div>
+
+      <div id="receipt-stage" class="receipt-stage">
+        <div id="a4-scale-box" class="a4-scale-box">
+          <article id="receipt-paper" class="a4-paper" aria-label="A4横版销售单"></article>
+        </div>
       </div>
 
       <div class="receipt-secondary-actions">
@@ -499,7 +508,7 @@
           <input id="new-user-password" type="text" class="input" placeholder="例如：123456" required />
         </div>
         <div class="form-group">
-          <label class="form-label" for="new-user-company">对方小票抬头店铺名称 *</label>
+          <label class="form-label" for="new-user-company">对方销售单抬头店铺名称 *</label>
           <input id="new-user-company" type="text" class="input" placeholder="例如：张氏肉类批发部" required />
         </div>
         <div class="grid-2">
@@ -535,7 +544,7 @@
           <input id="edit-user-username" type="text" class="input" disabled />
         </div>
         <div class="form-group">
-          <label class="form-label" for="edit-user-company">小票抬头店铺名称</label>
+          <label class="form-label" for="edit-user-company">销售单抬头店铺名称</label>
           <input id="edit-user-company" type="text" class="input" required />
         </div>
         <div class="form-group">
@@ -547,19 +556,19 @@
     </div>
   </div>
 
-  <!-- 弹窗：小票图片分享/保存 -->
+  <!-- 弹窗：A4 销售单图片分享/保存 -->
   <div id="modal-receipt-image" class="modal-backdrop hidden">
-    <div class="modal-sheet">
+    <div class="modal-sheet modal-wide">
       <div class="modal-header">
-        <h3 class="modal-title">小票长图已生成</h3>
+        <h3 class="modal-title">A4 横版销售单图片已生成</h3>
         <button type="button" class="modal-close" data-close-modal="modal-receipt-image">×</button>
       </div>
       <div class="modal-body">
-        <div class="share-hint">手机端请直接长按下方小票图片，保存相册或转发微信</div>
-        <img id="generated-receipt-img" class="share-img-preview" alt="热敏小票图片" />
+        <div class="share-hint">高清横版单据图已就绪：手机端可直接长按图片保存或转发微信</div>
+        <img id="generated-receipt-img" class="share-img-preview" alt="A4横版销售单图片" />
         <div class="grid-2">
           <button id="btn-download-receipt-img" type="button" class="btn btn-primary">
-            下载图片
+            下载高清图片
           </button>
           <button id="btn-share-receipt-img" type="button" class="btn btn-success">
             调用系统分享

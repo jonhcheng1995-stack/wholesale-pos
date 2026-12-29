@@ -134,6 +134,14 @@ button {
   position: relative;
 }
 
+.app-shell.wide-mode {
+  max-width: 1020px;
+}
+
+.app-shell.wide-mode .tabbar {
+  max-width: 1020px;
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -829,154 +837,315 @@ button {
   color: var(--success);
 }
 
-/* ===== Thermal Receipt Preview ===== */
+/* ===== A4 Landscape Wholesale Invoice Preview ===== */
 .receipt-actions-top {
   display: flex;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .receipt-actions-top .btn {
   flex: 1;
 }
 
+.a4-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.a4-toolbar-tip {
+  font-weight: 600;
+}
+
 .receipt-stage {
+  margin-bottom: 14px;
+  background: #e2e8f0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  overflow: hidden;
   display: flex;
   justify-content: center;
+}
+
+.receipt-stage.zoom-native {
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.a4-scale-box {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.receipt-stage.zoom-native .a4-scale-box {
+  width: 960px !important;
+  height: auto !important;
+  overflow: visible;
+  margin: 0 auto;
+}
+
+.a4-paper {
+  width: 960px;
+  min-height: 678px;
+  background: #ffffff;
+  color: #000000;
+  padding: 28px 34px 24px;
+  border: 1px solid #94a3b8;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  font-family: "PingFang SC", "Microsoft YaHei", "SimSun", "Noto Sans CJK SC", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.45;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
+}
+
+.a4-header {
+  display: grid;
+  grid-template-columns: 110px 1fr 110px;
+  align-items: center;
   margin-bottom: 14px;
 }
 
-.receipt-paper {
-  width: 100%;
-  max-width: 384px;
-  background: #ffffff;
-  color: #000000;
-  padding: 22px 18px 24px;
-  border: 1px solid #d1d5db;
-  border-radius: 4px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.rcpt-header {
+.a4-header-center {
   text-align: center;
-  margin-bottom: 10px;
 }
 
-.rcpt-company {
-  font-size: 19px;
+.a4-company {
+  font-size: 25px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #000000;
+  line-height: 1.25;
+}
+
+.a4-doc-title {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 18px 4px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 12px;
+  text-indent: 12px;
+  color: #000000;
+  border-bottom: 3px double #000000;
+}
+
+.a4-header-qr {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.rcpt-qr-canvas {
+  display: block;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.a4-qr-caption {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: #333333;
+  letter-spacing: 0.5px;
+}
+
+.a4-meta-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1.25fr;
+  gap: 6px 18px;
+  margin-bottom: 12px;
+  font-size: 13.5px;
+  color: #000000;
+}
+
+.a4-meta-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.a4-meta-label {
+  color: #222222;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.a4-meta-val {
+  font-weight: 700;
+  color: #000000;
+  word-break: break-all;
+}
+
+.a4-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1.5px solid #000000;
+  table-layout: fixed;
+  font-size: 13.5px;
+  color: #000000;
+}
+
+.a4-table th,
+.a4-table td {
+  border: 1px solid #000000;
+  padding: 7px 9px;
+  vertical-align: middle;
+}
+
+.a4-table thead th {
+  background: #f1f5f9;
+  font-weight: 800;
+  text-align: center;
+  padding: 8px 6px;
+}
+
+.a4-table tbody td {
+  height: 34px;
+}
+
+.a4-table .col-idx {
+  width: 50px;
+  text-align: center;
+}
+
+.a4-table .col-code {
+  width: 112px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.a4-table .col-name {
+  text-align: left;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.a4-table .col-qty {
+  width: 104px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.a4-table .col-price {
+  width: 112px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.a4-table .col-amount {
+  width: 126px;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.a4-table .col-remark {
+  width: 118px;
+  text-align: left;
+  font-size: 12.5px;
+  color: #222222;
+}
+
+.a4-total-row td {
+  background: #f8fafc;
+  font-weight: 800;
+  padding: 8px 9px;
+}
+
+.a4-grand-row td {
+  background: #ffffff;
+  padding: 10px 10px;
+}
+
+.a4-upper-label {
+  font-weight: 700;
+  color: #111111;
+}
+
+.a4-upper-val {
+  font-size: 15.5px;
   font-weight: 900;
   letter-spacing: 1px;
   color: #000000;
 }
 
-.rcpt-subtitle {
-  margin-top: 2px;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 4px;
-  color: #000000;
-}
-
-.rcpt-dash {
-  border-top: 1px dashed #111111;
-  margin: 8px 0;
-}
-
-.rcpt-double-dash {
-  border-top: 2px dashed #000000;
-  margin: 10px 0;
-}
-
-.rcpt-meta {
-  font-size: 12.5px;
-  line-height: 1.6;
-}
-
-.rcpt-meta-row {
+.a4-lower-wrap {
   display: flex;
-  justify-content: space-between;
+  align-items: baseline;
+  justify-content: flex-end;
   gap: 8px;
 }
 
-.rcpt-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-
-.rcpt-table th {
-  text-align: left;
-  font-weight: 800;
-  padding: 4px 2px 6px;
-  border-bottom: 1px dashed #111111;
-}
-
-.rcpt-table td {
-  padding: 5px 2px;
-  vertical-align: top;
-}
-
-.rcpt-table .col-num {
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.rcpt-table .col-name {
-  word-break: break-all;
-  padding-right: 6px;
-}
-
-.rcpt-summary-line {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 13px;
-  padding: 2px 0;
-}
-
-.rcpt-actual-line {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 18px;
+.a4-lower-val {
+  font-size: 19px;
   font-weight: 900;
-  padding: 4px 0;
   color: #000000;
 }
 
-.rcpt-footer-meta {
+.a4-footer {
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.a4-notice {
   font-size: 12px;
-  line-height: 1.6;
-  color: #111111;
+  color: #222222;
+  line-height: 1.5;
 }
 
-.rcpt-qr-wrap {
-  margin-top: 12px;
-  text-align: center;
+.a4-signatures {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+  font-size: 13.5px;
+  color: #000000;
 }
 
-.rcpt-qr-canvas {
-  display: inline-block;
-  border: 4px solid #ffffff;
-  background: #ffffff;
+.a4-sign-item {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
 }
 
-.rcpt-qr-caption {
-  margin-top: 4px;
-  font-size: 11.5px;
-  letter-spacing: 0.5px;
-  color: #111111;
-}
-
-.rcpt-thanks {
-  margin-top: 8px;
-  text-align: center;
-  font-size: 12px;
+.a4-sign-label {
+  white-space: nowrap;
   font-weight: 700;
+}
+
+.a4-sign-line {
+  flex: 1;
+  border-bottom: 1px solid #000000;
+  padding: 0 4px 2px;
+  min-height: 22px;
+  font-weight: 600;
+}
+
+.a4-bottom-meta {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #333333;
 }
 
 .receipt-secondary-actions {
@@ -1089,13 +1258,17 @@ button {
   margin-bottom: 12px;
 }
 
+.modal-sheet.modal-wide {
+  max-width: 780px;
+}
+
 .share-img-preview {
   display: block;
   width: 100%;
-  max-width: 380px;
+  max-width: 100%;
   margin: 0 auto 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 6px;
   box-shadow: var(--shadow-sm);
 }
 
@@ -1237,10 +1410,16 @@ button {
   flex-wrap: wrap;
 }
 
-/* ===== Print Styles (Thermal 58mm / 80mm / A4) ===== */
+/* ===== Print Styles (A4 Landscape 297×210mm) ===== */
 @media print {
   @page {
-    margin: 4mm;
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   body,
@@ -1253,7 +1432,9 @@ button {
   .tabbar,
   .billing-sticky-bar,
   .receipt-actions-top,
+  .a4-toolbar,
   .receipt-secondary-actions,
+  #btn-receipt-delete,
   .modal-backdrop,
   .login-overlay,
   .toast,
@@ -1265,9 +1446,12 @@ button {
     display: none !important;
   }
 
-  .app-shell {
+  .app-shell,
+  .app-shell.wide-mode {
     max-width: none !important;
+    width: 100% !important;
     background: #ffffff !important;
+    min-height: auto !important;
   }
 
   #view-receipt {
@@ -1275,18 +1459,29 @@ button {
     padding: 0 !important;
   }
 
-  .receipt-stage {
+  .receipt-stage,
+  .receipt-stage.zoom-native {
     margin: 0 !important;
-    display: block !important;
-  }
-
-  .receipt-paper {
-    max-width: 80mm !important;
-    width: 100% !important;
-    margin: 0 auto !important;
     padding: 0 !important;
     border: none !important;
+    background: #ffffff !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  .a4-scale-box {
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .a4-paper {
+    width: 100% !important;
+    min-height: 185mm !important;
+    transform: none !important;
+    margin: 0 !important;
+    padding: 4mm 2mm !important;
+    border: none !important;
     box-shadow: none !important;
-    border-radius: 0 !important;
   }
 }

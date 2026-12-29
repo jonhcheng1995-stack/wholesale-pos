@@ -29,6 +29,7 @@
     },
     currentReceipt: null,
     lastGeneratedImgDataUrl: '',
+    a4NativeZoom: false,
   };
 
   let cartUidSeq = 1;
@@ -220,7 +221,7 @@
     customers: '客户管理',
     history: '历史单据',
     settings: '我的与设置',
-    receipt: '热敏小票预览',
+    receipt: 'A4 横版销售单',
   };
 
   function switchView(viewName) {
@@ -229,6 +230,7 @@
     for (const v of views) {
       $(`view-${v}`).classList.toggle('hidden', v !== viewName);
     }
+    $('app-shell').classList.toggle('wide-mode', viewName === 'receipt');
     $('topbar-title').textContent = VIEW_TITLES[viewName] || '批发开单';
     $('btn-reset-order').classList.toggle('hidden', viewName !== 'billing');
 
@@ -250,6 +252,8 @@
       if (state.user && state.user.role === 'admin') {
         loadAdminUsers();
       }
+    } else if (viewName === 'receipt') {
+      requestAnimationFrame(fitA4Preview);
     }
   }
 
@@ -779,8 +783,72 @@
       .join('');
   }
 
-  // ===== Thermal Receipt Preview & QR & Image Export =====
-  function drawQrToCanvas(canvas, text, size = 128) {
+  // ===== A4 Landscape Wholesale Invoice Preview, RMB Uppercase, QR & Image Export =====
+  function amountToChineseUpper(amount) {
+    const num = Number(amount);
+    if (!Number.isFinite(num) || num <= 0) return '零元整';
+    const totalCents = Math.round((num + Number.EPSILON) * 100);
+    if (totalCents === 0) return '零元整';
+
+    const DIGITS = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
+    const SMALL_UNITS = ['', '拾', '佰', '仟'];
+    const BIG_UNITS = ['', '万', '亿', '兆'];
+
+    const integerPart = Math.floor(totalCents / 100);
+    const jiao = Math.floor((totalCents % 100) / 10);
+    const fen = totalCents % 10;
+
+    let out = '';
+
+    if (integerPart > 0) {
+      const sections = [];
+      let rem = integerPart;
+      while (rem > 0) {
+        sections.push(rem % 10000);
+        rem = Math.floor(rem / 10000);
+      }
+
+      let needZero = false;
+      for (let i = sections.length - 1; i >= 0; i -= 1) {
+        const secVal = sections[i];
+        if (secVal === 0) {
+          if (out.length > 0) needZero = true;
+          continue;
+        }
+        const isFirstNonZeroSec = out.length === 0;
+        for (let p = 3; p >= 0; p -= 1) {
+          const d = Math.floor(secVal / Math.pow(10, p)) % 10;
+          if (d === 0) {
+            if (!isFirstNonZeroSec || out.length > 0) {
+              needZero = true;
+            }
+          } else {
+            if (needZero && out.length > 0) {
+              out += '零';
+              needZero = false;
+            }
+            out += DIGITS[d] + SMALL_UNITS[p];
+          }
+        }
+        out += BIG_UNITS[i];
+      }
+      out += '元';
+    }
+
+    if (jiao === 0 && fen === 0) {
+      out += '整';
+    } else if (jiao > 0 && fen === 0) {
+      out += `${DIGITS[jiao]}角整`;
+    } else if (jiao === 0 && fen > 0) {
+      out += `${integerPart > 0 ? '零' : ''}${DIGITS[fen]}分`;
+    } else {
+      out += `${DIGITS[jiao]}角${DIGITS[fen]}分`;
+    }
+
+    return out;
+  }
+
+  function drawQrToCanvas(canvas, text, size = 80) {
     if (!window.qrcode || !canvas) return;
     const qr = window.qrcode(0, 'M');
     qr.addData(text);
@@ -804,119 +872,212 @@
     }
   }
 
+  function fitA4Preview() {
+    const stage = $('receipt-stage');
+    const scaleBox = $('a4-scale-box');
+    const paper = $('receipt-paper');
+    const zoomBtn = $('btn-toggle-a4-zoom');
+    if (!stage || !scaleBox || !paper) return;
+
+    const nativeW = 960;
+    if (state.a4NativeZoom) {
+      stage.classList.add('zoom-native');
+      paper.style.transform = '';
+      scaleBox.style.width = `${nativeW}px`;
+      scaleBox.style.height = 'auto';
+      if (zoomBtn) zoomBtn.textContent = '适应屏幕查看';
+      return;
+    }
+
+    stage.classList.remove('zoom-native');
+    paper.style.transform = '';
+    const availW = Math.max(260, stage.clientWidth - 20);
+    const scale = Math.min(1, availW / nativeW);
+    const naturalH = paper.offsetHeight || 678;
+
+    paper.style.transform = scale < 1 ? `scale(${scale})` : '';
+    scaleBox.style.width = `${Math.round(nativeW * scale)}px`;
+    scaleBox.style.height = `${Math.ceil(naturalH * scale)}px`;
+    if (zoomBtn) zoomBtn.textContent = scale < 0.99 ? '1:1 原尺寸查看' : '已为 1:1 原尺寸';
+  }
+
+  function getOrderQrPayload(order) {
+    return `ORDER:${order.order_no}|DATE:${order.business_date}|AMT:${fmtMoney(order.actual_amount)}`;
+  }
+
   function openReceiptView(order, config = state.config) {
     state.currentReceipt = order;
+    state.a4NativeZoom = false;
     const companyName = (config && config.companyName) || state.config.companyName || '批发部';
     const printTime = getNowLocalDateTime();
     const items = order.items || [];
+    const upperRmb = amountToChineseUpper(order.actual_amount);
 
-    const rowsHtml = items
-      .map((it) => {
-        const label = it.product_code
-          ? `${it.product_code}/${it.product_name}`
-          : it.product_name;
-        return `
+    const matchedCustomer =
+      !order.customer_phone && order.customer_id
+        ? state.customers.find((c) => c.id === order.customer_id)
+        : null;
+    const customerPhone = order.customer_phone || (matchedCustomer && matchedCustomer.phone) || '-';
+
+    const minRows = 6;
+    const totalRows = Math.max(minRows, items.length);
+    const rowsParts = [];
+    for (let i = 0; i < totalRows; i += 1) {
+      const it = items[i];
+      if (it) {
+        rowsParts.push(`
           <tr>
-            <td class="col-name">${escapeHtml(label)}</td>
-            <td class="col-num">${fmtQty(it.qty)}</td>
-            <td class="col-num">${fmtMoney(it.unit_price)}</td>
-            <td class="col-num">${fmtMoney(it.amount)}</td>
-          </tr>`;
-      })
-      .join('');
+            <td class="col-idx num">${i + 1}</td>
+            <td class="col-code num">${escapeHtml(it.product_code || '-')}</td>
+            <td class="col-name">${escapeHtml(it.product_name)}</td>
+            <td class="col-qty num">${fmtQty(it.qty)}</td>
+            <td class="col-price num">${fmtMoney(it.unit_price)}</td>
+            <td class="col-amount num">${fmtMoney(it.amount)}</td>
+            <td class="col-remark"></td>
+          </tr>`);
+      } else {
+        rowsParts.push(`
+          <tr>
+            <td class="col-idx">&nbsp;</td>
+            <td class="col-code"></td>
+            <td class="col-name"></td>
+            <td class="col-qty"></td>
+            <td class="col-price"></td>
+            <td class="col-amount"></td>
+            <td class="col-remark"></td>
+          </tr>`);
+      }
+    }
+
+    const roundingVal = roundMoney(order.rounding_amount || 0);
+    const roundingCellText = roundingVal > 0 ? `抹零：-¥${fmtMoney(roundingVal)}` : '无抹零';
 
     $('receipt-paper').innerHTML = `
-      <div class="rcpt-header">
-        <div class="rcpt-company">${escapeHtml(companyName)}</div>
-        <div class="rcpt-subtitle">销售单</div>
+      <div class="a4-header">
+        <div></div>
+        <div class="a4-header-center">
+          <div class="a4-company">${escapeHtml(companyName)}</div>
+          <div class="a4-doc-title">销售单</div>
+        </div>
+        <div class="a4-header-qr">
+          <canvas id="rcpt-qr-canvas" class="rcpt-qr-canvas"></canvas>
+          <div class="a4-qr-caption">扫码核对单号</div>
+        </div>
       </div>
 
-      <div class="rcpt-dash"></div>
+      <div class="a4-meta-grid">
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">购货单位：</span>
+          <span class="a4-meta-val">${escapeHtml(order.customer_name)}</span>
+        </div>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">联系电话：</span>
+          <span class="a4-meta-val num">${escapeHtml(customerPhone)}</span>
+        </div>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">单据编号：</span>
+          <span class="a4-meta-val num">${escapeHtml(order.order_no)}</span>
+        </div>
 
-      <div class="rcpt-meta">
-        <div>客户：<strong>${escapeHtml(order.customer_name)}</strong></div>
-        <div class="rcpt-meta-row">
-          <span>仓库：${escapeHtml(order.warehouse)}</span>
-          <span>业务日期：${escapeHtml(order.business_date)}</span>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">出货仓库：</span>
+          <span class="a4-meta-val">${escapeHtml(order.warehouse)}</span>
         </div>
-        <div class="rcpt-meta-row">
-          <span>销售员：${escapeHtml(order.salesperson)}</span>
-          <span>制单人：${escapeHtml(order.maker)}</span>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">发货方式：</span>
+          <span class="a4-meta-val">${escapeHtml(order.delivery_method)}</span>
         </div>
-        <div class="num">单号：${escapeHtml(order.order_no)}</div>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">业务日期：</span>
+          <span class="a4-meta-val num">${escapeHtml(order.business_date)}</span>
+        </div>
+
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">收款账户：</span>
+          <span class="a4-meta-val">${escapeHtml(order.payment_account)}</span>
+        </div>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">单据备注：</span>
+          <span class="a4-meta-val">${escapeHtml(order.remark || '无')}</span>
+        </div>
+        <div class="a4-meta-item">
+          <span class="a4-meta-label">销售员：</span>
+          <span class="a4-meta-val">${escapeHtml(order.salesperson)}</span>
+        </div>
       </div>
 
-      <div class="rcpt-dash"></div>
-
-      <table class="rcpt-table">
+      <table class="a4-table">
         <thead>
           <tr>
-            <th>编号/名称</th>
-            <th class="col-num">数量</th>
-            <th class="col-num">单价</th>
-            <th class="col-num">金额</th>
+            <th class="col-idx">序号</th>
+            <th class="col-code">商品编号</th>
+            <th class="col-name" style="text-align:center;">商品名称</th>
+            <th class="col-qty" style="text-align:center;">数量</th>
+            <th class="col-price" style="text-align:center;">单价（元）</th>
+            <th class="col-amount" style="text-align:center;">金额（元）</th>
+            <th class="col-remark" style="text-align:center;">备注</th>
           </tr>
         </thead>
         <tbody>
-          ${rowsHtml}
+          ${rowsParts.join('')}
+          <tr class="a4-total-row">
+            <td colspan="2" style="text-align:center;">合 计</td>
+            <td class="num">共 ${items.length} 项商品</td>
+            <td class="col-qty num">${fmtQty(order.total_qty)}</td>
+            <td style="text-align:center;">折前金额</td>
+            <td class="col-amount num">¥${fmtMoney(order.pre_discount_amount)}</td>
+            <td class="col-remark num">${escapeHtml(roundingCellText)}</td>
+          </tr>
+          <tr class="a4-grand-row">
+            <td colspan="4">
+              <span class="a4-upper-label">实收金额（大写）：</span>
+              <span class="a4-upper-val">${escapeHtml(upperRmb)}</span>
+            </td>
+            <td colspan="3">
+              <div class="a4-lower-wrap num">
+                <span class="a4-upper-label">实收金额（小写）：</span>
+                <span class="a4-lower-val">¥${fmtMoney(order.actual_amount)}</span>
+              </div>
+            </td>
+          </tr>
         </tbody>
       </table>
 
-      <div class="rcpt-dash"></div>
+      <div class="a4-footer">
+        <div class="a4-notice">
+          说明：1. 请当面核对货品数量、单价及金额，签字确认后即视同验收无误。　2. 本单据作为双方对账及收款凭证，请妥善保管。
+        </div>
 
-      <div class="rcpt-summary-line num">
-        <span>合计数量：${fmtQty(order.total_qty)}（${items.length}项）</span>
-        <span>折前金额：¥${fmtMoney(order.pre_discount_amount)}</span>
-      </div>
-      <div class="rcpt-summary-line num">
-        <span>总金额</span>
-        <strong>¥${fmtMoney(order.pre_discount_amount)}</strong>
-      </div>
+        <div class="a4-signatures">
+          <div class="a4-sign-item">
+            <span class="a4-sign-label">制单人：</span>
+            <span class="a4-sign-line">${escapeHtml(order.maker)}</span>
+          </div>
+          <div class="a4-sign-item">
+            <span class="a4-sign-label">销售员：</span>
+            <span class="a4-sign-line">${escapeHtml(order.salesperson)}</span>
+          </div>
+          <div class="a4-sign-item">
+            <span class="a4-sign-label">发货/复核：</span>
+            <span class="a4-sign-line"></span>
+          </div>
+          <div class="a4-sign-item">
+            <span class="a4-sign-label">客户签收：</span>
+            <span class="a4-sign-line"></span>
+          </div>
+        </div>
 
-      <div class="rcpt-double-dash"></div>
-
-      <div class="rcpt-actual-line num">
-        <span>实收金额</span>
-        <span>¥${fmtMoney(order.actual_amount)}</span>
+        <div class="a4-bottom-meta num">
+          <span>收款信息：${escapeHtml(order.payment_account)}（实收 ¥${fmtMoney(order.actual_amount)}）</span>
+          <span>制单时间：${escapeHtml(order.created_at || '')} ｜ 打印时间：<span id="rcpt-print-time">${escapeHtml(printTime)}</span></span>
+        </div>
       </div>
-      <div class="rcpt-summary-line num">
-        <span>抹零金额</span>
-        <span>-¥${fmtMoney(order.rounding_amount)}</span>
-      </div>
-      <div class="rcpt-summary-line">
-        <span>发货方式</span>
-        <strong>${escapeHtml(order.delivery_method)}</strong>
-      </div>
-      <div class="rcpt-summary-line">
-        <span>收款信息</span>
-        <strong>${escapeHtml(order.payment_account)}（¥${fmtMoney(order.actual_amount)}）</strong>
-      </div>
-      ${
-        order.remark
-          ? `<div class="rcpt-summary-line"><span>备注</span><span>${escapeHtml(order.remark)}</span></div>`
-          : ''
-      }
-
-      <div class="rcpt-dash"></div>
-
-      <div class="rcpt-footer-meta num">
-        <div>制单时间：${escapeHtml(order.created_at || '')}</div>
-        <div>打印时间：<span id="rcpt-print-time">${escapeHtml(printTime)}</span></div>
-      </div>
-
-      <div class="rcpt-qr-wrap">
-        <canvas id="rcpt-qr-canvas" class="rcpt-qr-canvas"></canvas>
-        <div class="rcpt-qr-caption num">单据码：${escapeHtml(order.order_no)}</div>
-      </div>
-
-      <div class="rcpt-thanks">谢谢惠顾，请当面核对货品与金额</div>
     `;
 
-    const qrCanvas = $('rcpt-qr-canvas');
-    const qrPayload = `ORDER:${order.order_no}|DATE:${order.business_date}|AMT:${fmtMoney(order.actual_amount)}`;
-    drawQrToCanvas(qrCanvas, qrPayload, 126);
+    drawQrToCanvas($('rcpt-qr-canvas'), getOrderQrPayload(order), 74);
 
     switchView('receipt');
+    requestAnimationFrame(fitA4Preview);
   }
 
   async function generateReceiptImage() {
@@ -931,13 +1092,40 @@
     btn.disabled = true;
     btn.textContent = '生成中...';
 
+    let sandbox = null;
     try {
       const printTimeEl = $('rcpt-print-time');
       if (printTimeEl) printTimeEl.textContent = getNowLocalDateTime();
 
-      const paper = $('receipt-paper');
-      const canvas = await window.html2canvas(paper, {
-        scale: 2.5,
+      // Clone unscaled 960px A4 landscape sheet offscreen so mobile preview scaling never distorts PNG output
+      const origPaper = $('receipt-paper');
+      const clone = origPaper.cloneNode(true);
+      clone.removeAttribute('id');
+      clone.style.transform = 'none';
+      clone.style.boxShadow = 'none';
+      clone.style.border = '1px solid #cbd5e1';
+
+      sandbox = document.createElement('div');
+      sandbox.style.position = 'fixed';
+      sandbox.style.left = '-99999px';
+      sandbox.style.top = '0';
+      sandbox.style.width = '960px';
+      sandbox.style.background = '#ffffff';
+      sandbox.style.zIndex = '-1';
+      sandbox.appendChild(clone);
+      document.body.appendChild(sandbox);
+
+      // Redraw crisp QR onto cloned canvas
+      const clonedQr = clone.querySelector('canvas');
+      if (clonedQr) {
+        drawQrToCanvas(clonedQr, getOrderQrPayload(state.currentReceipt), 74);
+      }
+
+      const canvas = await window.html2canvas(clone, {
+        scale: 2,
+        width: 960,
+        height: clone.offsetHeight,
+        windowWidth: 1080,
         backgroundColor: '#ffffff',
         useCORS: true,
         logging: false,
@@ -955,6 +1143,7 @@
     } catch (err) {
       showToast(`生成图片失败：${err.message || '未知错误'}`);
     } finally {
+      if (sandbox) sandbox.remove();
       btn.disabled = false;
       btn.textContent = originalText;
     }
@@ -964,11 +1153,11 @@
     if (!state.lastGeneratedImgDataUrl || !state.currentReceipt) return;
     const link = document.createElement('a');
     link.href = state.lastGeneratedImgDataUrl;
-    link.download = `${state.currentReceipt.order_no}.png`;
+    link.download = `${state.currentReceipt.order_no}_A4.png`;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    showToast('小票图片已开始下载');
+    showToast('A4 销售单图片已开始下载');
   }
 
   async function shareReceiptImage() {
@@ -1475,7 +1664,14 @@
       }
     });
 
-    // Receipt actions
+    // Receipt / A4 Invoice actions
+    $('btn-toggle-a4-zoom').addEventListener('click', () => {
+      state.a4NativeZoom = !state.a4NativeZoom;
+      fitA4Preview();
+    });
+    window.addEventListener('resize', () => {
+      if (state.activeTab === 'receipt') fitA4Preview();
+    });
     $('btn-generate-receipt-img').addEventListener('click', generateReceiptImage);
     $('btn-download-receipt-img').addEventListener('click', downloadReceiptImage);
     $('btn-share-receipt-img').addEventListener('click', shareReceiptImage);
